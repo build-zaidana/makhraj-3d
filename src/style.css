@@ -2769,8 +2769,13 @@ body.demo-mode .studio-quickbar,
 body.demo-mode .mobile-quickbar,
 body.demo-mode .welcome-strip,
 body.demo-mode .organ-explorer,
-body.demo-mode .dock-grid-btn {
+body.demo-mode .dock-grid-btn,
+body.demo-mode .modal-overlay,
+body.demo-mode #labels-layer,
+body.demo-mode #btn-demo-show-ui {
   display: none !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
 }
 
 body.demo-mode .hijaiyah-dock {

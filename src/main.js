@@ -1301,12 +1301,16 @@ btnSlowMo.addEventListener('click', () => {
   showToast(state.slowMotion ? 'Mode lambat 0.5x aktif' : 'Kecepatan kembali normal');
 });
 
+// Lock Demo Mode so full UI, quiz, and modals remain completely inaccessible to users
+// (all underlying UI/quiz functions remain intact; flip to false when ready to re-enable).
+const DEMO_ONLY_LOCK = true;
+
 function setDemoMode(enabled, { recenter = true } = {}) {
-  state.demoMode = Boolean(enabled);
+  state.demoMode = DEMO_ONLY_LOCK ? true : Boolean(enabled);
   document.body.classList.toggle('demo-mode', state.demoMode);
   document.body.classList.remove('focus-3d');
 
-  // Keep 3D stage ultra-clean in Demo Mode (hide organ pins temporarily; user can toggle with L)
+  // Keep 3D stage ultra-clean in Demo Mode (organ pins stay hidden)
   anatomicalLabels.setVisible(state.demoMode ? false : chkLabels.checked);
 
   if (btnDemoView) {
@@ -1421,11 +1425,12 @@ function setAirflowVisible(visible, persist = true) {
 }
 
 function setLabelsVisible(visible, persist = true) {
-  chkLabels.checked = visible;
-  anatomicalLabels.setVisible(visible);
-  qbtnLabels.classList.toggle('active', visible);
-  if (!visible) closeOrganExplorer();
-  if (persist) store.updatePref('showLabels', visible);
+  const effectiveVisible = DEMO_ONLY_LOCK ? false : visible;
+  chkLabels.checked = effectiveVisible;
+  anatomicalLabels.setVisible(effectiveVisible);
+  qbtnLabels.classList.toggle('active', effectiveVisible);
+  if (!effectiveVisible) closeOrganExplorer();
+  if (persist && !DEMO_ONLY_LOCK) store.updatePref('showLabels', effectiveVisible);
 }
 
 viewModeButtons.forEach((btn) => {
@@ -1537,7 +1542,7 @@ window.addEventListener('keydown', (e) => {
   }
   if (e.code === 'Space') {
     e.preventDefault();
-    if (state.activeTab === 'quiz' && quizManager.currentQuestion) {
+    if (!DEMO_ONLY_LOCK && state.activeTab === 'quiz' && quizManager.currentQuestion) {
       controller.triggerPronunciation();
       audioManager.playLetter(quizManager.currentQuestion.letter, { slowMotion: state.slowMotion });
     } else {
@@ -1547,22 +1552,6 @@ window.addEventListener('keydown', (e) => {
     stepLetter(1);
   } else if (e.code === 'ArrowRight') {
     stepLetter(-1);
-  } else if (e.key === 'g' || e.key === 'G') {
-    if (gridModal.classList.contains('hidden')) openMakhrajGridModal();
-    else gridModal.classList.add('hidden');
-  } else if (e.key === 'r' || e.key === 'R') {
-    if (state.activeTab === 'learn') handleRecordToggle();
-  } else if (e.key === 'f' || e.key === 'F') {
-    const preset = state.activeLetter?.cameraPreset || 'side';
-    setActiveCamPreset(preset);
-  } else if (e.key === 't' || e.key === 'T') {
-    const next = state.theme === 'light' ? 'dark' : 'light';
-    applyTheme(next, true);
-  } else if (e.key === 'h' || e.key === 'H') {
-    setDemoMode(!state.demoMode, { recenter: true });
-  } else if (e.key === 'l' || e.key === 'L') {
-    const nextVis = !anatomicalLabels.visible;
-    anatomicalLabels.setVisible(nextVis);
   } else if (e.key === '1') {
     applyViewMode('xray-cut', true);
     if (btnDemoView) { btnDemoView.textContent = 'Kulit'; btnDemoView.classList.remove('active'); }
@@ -1573,6 +1562,25 @@ window.addEventListener('keydown', (e) => {
     applyViewMode('xray-full', true);
   } else if (e.key === '4') {
     applyViewMode('hidden', true);
+  } else if (e.key === 'f' || e.key === 'F') {
+    const preset = state.activeLetter?.cameraPreset || 'side';
+    setActiveCamPreset(preset);
+  } else if (DEMO_ONLY_LOCK) {
+    // Full UI, quiz, modals, and organ labels are completely inaccessible in locked Demo Mode.
+    return;
+  } else if (e.key === 'g' || e.key === 'G') {
+    if (gridModal.classList.contains('hidden')) openMakhrajGridModal();
+    else gridModal.classList.add('hidden');
+  } else if (e.key === 'r' || e.key === 'R') {
+    if (state.activeTab === 'learn') handleRecordToggle();
+  } else if (e.key === 't' || e.key === 'T') {
+    const next = state.theme === 'light' ? 'dark' : 'light';
+    applyTheme(next, true);
+  } else if (e.key === 'h' || e.key === 'H') {
+    setDemoMode(!state.demoMode, { recenter: true });
+  } else if (e.key === 'l' || e.key === 'L') {
+    const nextVis = !anatomicalLabels.visible;
+    anatomicalLabels.setVisible(nextVis);
   } else if (e.key === 'Escape') {
     if (state.demoMode) {
       setDemoMode(false, { recenter: true });
