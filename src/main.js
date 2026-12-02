@@ -90,10 +90,14 @@ const quizManager = new QuizManager();
 const sceneManager = new SceneManager(container);
 const headGroup = sceneManager.headGroup;
 
-const outerHead = new OuterHeadShell(headGroup, sceneManager.renderer, loadingManager);
+const outerHead = new OuterHeadShell(headGroup, sceneManager.renderer, loadingManager, {
+  onReady: () => syncLipsVisibility(),
+});
 const vocalTract = new VocalTract(headGroup, loadingManager);
 const tongue = new TongueMesh(headGroup, vocalTract.sagittalClipPlane);
-const lips = new LipsMesh(headGroup, vocalTract.sagittalClipPlane);
+// Procedural fallback lips: uses the EXACT same clip plane as outerHead and only shows in "Kepala Simpel" mode!
+const lips = new LipsMesh(headGroup, outerHead.lipClipPlane);
+lips.setVisible(false);
 const highlighter = new MakhrajHighlighter(headGroup);
 const airflow = new AirflowParticles(headGroup);
 const controller = new ArticulationController();
@@ -1292,8 +1296,15 @@ sliderOpacity.addEventListener('input', (e) => {
   store.updatePref('opacity', v);
 });
 
+function syncLipsVisibility() {
+  const showLips = chkLayerLips ? chkLayerLips.checked : true;
+  const useFallbackLips = outerHead.useProceduralFallback || !outerHead.hasIntegratedLips;
+  outerHead.setLipsVisible(showLips);
+  lips.setVisible(showLips && useFallbackLips);
+}
+
 chkLayerLips.addEventListener('change', (e) => {
-  lips.setVisible(e.target.checked);
+  syncLipsVisibility();
   sceneManager.requestShadowUpdate(true);
   store.updatePref('layerLips', e.target.checked);
 });
@@ -1341,6 +1352,8 @@ chkBloom.addEventListener('change', (e) => {
 });
 chkSimpleHead.addEventListener('change', (e) => {
   outerHead.setModelStyle(e.target.checked);
+  syncLipsVisibility();
+  sceneManager.requestShadowUpdate(true);
   store.updatePref('simpleHead', e.target.checked);
 });
 
@@ -1410,7 +1423,6 @@ function restoreSavedPreferences() {
   outerHead.setOpacity(savedPrefs.opacity);
 
   chkLayerLips.checked = savedPrefs.layerLips !== false;
-  lips.setVisible(chkLayerLips.checked);
   chkLayerJaw.checked = savedPrefs.layerJaw;
   vocalTract.setLayerVisible('jaw', savedPrefs.layerJaw);
   chkLayerPharynx.checked = savedPrefs.layerPharynx;
@@ -1427,6 +1439,7 @@ function restoreSavedPreferences() {
   sceneManager.setBloomEnabled(savedPrefs.bloom);
   chkSimpleHead.checked = savedPrefs.simpleHead;
   outerHead.setModelStyle(savedPrefs.simpleHead);
+  syncLipsVisibility();
 
   applyViewMode(savedPrefs.viewMode, false);
   updateCutawayUI(savedPrefs.clipX, false);
@@ -1457,7 +1470,7 @@ function animate() {
   }
 
   const tongueMoved = tongue.updatePose(pose, elapsed, audioLevel);
-  const lipsMoved = lips.updatePose(pose, elapsed, audioLevel);
+  const lipsMoved = lips.group.visible ? lips.updatePose(pose, elapsed, audioLevel) : false;
   const tractMoved = vocalTract.updatePose(pose, state.activeLetter, elapsed, audioLevel, releaseFactor);
   if (tongueMoved || lipsMoved || tractMoved) {
     sceneManager.requestShadowUpdate();
