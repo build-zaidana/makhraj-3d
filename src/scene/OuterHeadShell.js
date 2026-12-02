@@ -897,13 +897,13 @@ export class OuterHeadShell {
     // Never drive mouthClose when jawOpen≈0 (it is an ARKit jawOpen-corrective that crosses lips!)
     setMorph('mouthClose', 0);
 
-    // Bilabial compression seal for Ba (ب) and Mim (م) — watertight, zero crossing!
-    setMorph('mouthPress_L', lipClose * 0.30);
-    setMorph('mouthPress_R', lipClose * 0.30);
-    setMorph('mouthRollUpper', lipClose * 0.14);
+    // Bilabial compression seal for Ba (ب) and Mim (م) — watertight, zero tooth sliver!
+    setMorph('mouthPress_L', lipClose * 0.16);
+    setMorph('mouthPress_R', lipClose * 0.16);
+    setMorph('mouthRollUpper', lipClose * 0.24);
 
     // Labiodental tuck for Fa (ف): lower lip inner belly rolls inward & upward flush onto upper incisors!
-    setMorph('mouthRollLower', Math.max(lipClose * 0.14, lipLabio * 0.96));
+    setMorph('mouthRollLower', Math.max(lipClose * 0.22, lipLabio * 0.96));
     setMorph('mouthShrugLower', 0);
     setMorph('mouthUpperUp_L', lipLabio * 0.30);
     setMorph('mouthUpperUp_R', lipLabio * 0.30);

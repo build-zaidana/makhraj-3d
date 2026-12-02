@@ -79,8 +79,8 @@ export class VocalTract {
     const muscleTex = createMuscleTextures();
     const palateTex = createPalateTextures();
 
-    const makeToothMat = (clipped) =>
-      applySubsurfaceScattering(
+    const makeToothMat = (clipped) => {
+      const mat = applySubsurfaceScattering(
         new THREE.MeshPhysicalMaterial({
           color: '#eee8db',
           roughness: 0.17,
@@ -94,6 +94,10 @@ export class VocalTract {
         }),
         { color: '#f5dec0', intensity: 0.22, power: 2.8, wrap: 0.35 }
       );
+      return clipped
+        ? applySolidCutInterior(mat, { tint: '#dcd3c0', mixFactor: 0.55, darken: 0.78 })
+        : mat;
+    };
 
     const gumMat = applySolidCutInterior(
       applySubsurfaceScattering(
@@ -507,12 +511,11 @@ export class VocalTract {
           } else if (part.includes('palatine')) {
             mesh.material = this.materials.boneClipped;
           } else {
+            this._containToothRootInGum(mesh, true);
             const isLeftNear = part.includes('-left-');
-            const isIncisor = part.includes('incisor');
-            mesh.material =
-              isLeftNear && !isIncisor
-                ? this.materials.toothClipped
-                : this.materials.toothSolid;
+            mesh.material = isLeftNear
+              ? this.materials.toothClipped
+              : this.materials.toothSolid;
           }
           this.layers.jaw.add(mesh);
           return;
@@ -526,12 +529,11 @@ export class VocalTract {
             mesh.material = this.materials.boneClipped;
             this._setupMandibleStencilCap(mesh, lowerJawContainer);
           } else {
+            this._containToothRootInGum(mesh, false);
             const isLeftNear = part.includes('-left-');
-            const isIncisor = part.includes('incisor');
-            mesh.material =
-              isLeftNear && !isIncisor
-                ? this.materials.toothClipped
-                : this.materials.toothSolid;
+            mesh.material = isLeftNear
+              ? this.materials.toothClipped
+              : this.materials.toothSolid;
           }
           lowerJawContainer.add(mesh);
           return;
@@ -619,6 +621,75 @@ export class VocalTract {
         }
       });
     });
+  }
+
+  /**
+   * Trims and gently tapers the hidden root portion of each MRI tooth strictly inside its
+   * gingiva socket while leaving 100% of the visible enamel crown & biting edge untouched.
+   * Eliminates bare tooth roots poking out above the upper gum or through the gum walls!
+   */
+  _containToothRootInGum(mesh, isUpper) {
+    const geo = mesh.geometry;
+    const posAttr = geo?.attributes?.position;
+    if (!posAttr) return;
+
+    const count = posAttr.count;
+    let cx = 0;
+    let cz = 0;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (let i = 0; i < count; i++) {
+      const x = posAttr.getX(i);
+      const y = posAttr.getY(i);
+      const z = posAttr.getZ(i);
+      cx += x;
+      cz += z;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+    cx /= count;
+    cz /= count;
+    const spanY = Math.max(0.05, maxY - minY);
+
+    if (isUpper) {
+      // Preserve full visible enamel crown (minY .. collarY); smoothly tuck hidden root below upper-gum ceiling!
+      const archT = THREE.MathUtils.clamp((0.68 - cz) / 0.50, 0, 1);
+      const ceilY = 0.232 + archT * 0.056; // +0.232 front incisors -> +0.288 rear molars (strictly inside upper-gum!)
+      const collarY = Math.min(minY + spanY * 0.42, ceilY - 0.045);
+
+      for (let i = 0; i < count; i++) {
+        const y = posAttr.getY(i);
+        if (y <= collarY) continue;
+        const x = posAttr.getX(i);
+        const z = posAttr.getZ(i);
+        const t = THREE.MathUtils.clamp((y - collarY) / Math.max(0.03, maxY - collarY), 0, 1);
+        // Smooth radial taper inside gum + strictly clamped below ceilY
+        const taper = 1.0 - 0.28 * t;
+        const clampedY = Math.min(y, ceilY);
+        posAttr.setXYZ(i, cx + (x - cx) * taper, clampedY, cz + (z - cz) * taper);
+      }
+    } else {
+      // Preserve full visible lower crown (collarY .. maxY); smoothly tuck hidden root above lower-gum floor!
+      const archT = THREE.MathUtils.clamp((0.65 - cz) / 0.50, 0, 1);
+      const floorY = -0.165 + archT * 0.068; // -0.165 front incisors -> -0.097 rear molars (strictly inside lower-gum!)
+      const collarY = Math.max(maxY - spanY * 0.36, floorY + 0.045);
+
+      for (let i = 0; i < count; i++) {
+        const y = posAttr.getY(i);
+        if (y >= collarY) continue;
+        const x = posAttr.getX(i);
+        const z = posAttr.getZ(i);
+        const t = THREE.MathUtils.clamp((collarY - y) / Math.max(0.03, collarY - minY), 0, 1);
+        const taper = 1.0 - 0.28 * t;
+        const clampedY = Math.max(y, floorY);
+        posAttr.setXYZ(i, cx + (x - cx) * taper, clampedY, cz + (z - cz) * taper);
+      }
+    }
+
+    posAttr.needsUpdate = true;
+    geo.computeVertexNormals();
+    geo.computeBoundingBox();
+    geo.computeBoundingSphere();
   }
 
   setLayerVisible(layerName, visible) {
