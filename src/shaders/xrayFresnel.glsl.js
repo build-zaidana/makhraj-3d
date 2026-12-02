@@ -38,7 +38,8 @@ export const xrayFresnelFragmentShader = /* glsl */ `
   uniform float uFresnelPower;
   uniform float uOpacity;
   uniform float uTime;
-  uniform float uClipX;
+  uniform vec3 uClipNormal;
+  uniform float uClipConstant;
   uniform float uEnableClip;
   uniform float uScanlineIntensity;
   uniform float uLightMode;
@@ -49,8 +50,9 @@ export const xrayFresnelFragmentShader = /* glsl */ `
   varying vec3 vLocalPos;
 
   void main() {
-    // Interactive Sagittal Clipping Plane (slices near +X cheek away to inspect mouth)
-    if (uEnableClip > 0.5 && vWorldPos.x > uClipX) {
+    // Interactive 3-Axis Clipping Plane (Sagittal / Coronal / Axial + Flip)
+    float signedDist = dot(vWorldPos, uClipNormal) + uClipConstant;
+    if (uEnableClip > 0.5 && signedDist < 0.0) {
       discard;
     }
 
@@ -68,8 +70,8 @@ export const xrayFresnelFragmentShader = /* glsl */ `
     float scan = sin(vWorldPos.y * 42.0 - uTime * 2.2) * 0.5 + 0.5;
     float scanBoost = mix(1.0, 0.85 + 0.30 * scan, uScanlineIntensity);
 
-    // Crisp contour line along the sagittal cut edge (clearly traces lips & face profile!)
-    float cutDist = abs(vWorldPos.x - uClipX);
+    // Crisp contour line along ANY active slice edge (Sagittal, Coronal, or Axial!)
+    float cutDist = abs(signedDist);
     float cutEdge = (uEnableClip > 0.5) ? smoothstep(0.058, 0.0, cutDist) : 0.0;
 
     float backFaceDim = gl_FrontFacing ? 1.0 : mix(0.65, 0.82, uLightMode);

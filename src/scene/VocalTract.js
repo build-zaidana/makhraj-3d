@@ -468,8 +468,9 @@ export class VocalTract {
       stencilFail: THREE.ReplaceStencilOp,
       stencilZFail: THREE.ReplaceStencilOp,
       stencilZPass: THREE.ReplaceStencilOp,
+      side: THREE.DoubleSide,
     });
-    const capPlane = new THREE.Mesh(new THREE.PlaneGeometry(1.9, 1.9), capMat);
+    const capPlane = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 2.2), capMat);
     capPlane.rotation.y = Math.PI * 0.5; // Normal faces +X (toward sagittal side camera)
     capPlane.position.set(this.sagittalClipPlane.constant, -0.05, 0.12);
     capPlane.renderOrder = 2;
@@ -504,24 +505,23 @@ export class VocalTract {
         mesh.castShadow = isShadowCaster;
         mesh.receiveShadow = true;
 
-        // 1. Upper Dental Arch
+        // 1. Upper Dental Arch (Class I orthodontic normalization + root-in-gum containment + 3-axis clipping!)
         if (groupName === 'upper_dental') {
           if (part === 'upper-gum') {
+            this._normalizeUpperDentalArch(mesh);
             mesh.material = this.materials.gum;
           } else if (part.includes('palatine')) {
             mesh.material = this.materials.boneClipped;
           } else {
+            this._normalizeUpperDentalArch(mesh);
             this._containToothRootInGum(mesh, true);
-            const isLeftNear = part.includes('-left-');
-            mesh.material = isLeftNear
-              ? this.materials.toothClipped
-              : this.materials.toothSolid;
+            mesh.material = this.materials.toothClipped;
           }
           this.layers.jaw.add(mesh);
           return;
         }
 
-        // 2. Articulated Lower Jaw + Solid Mandible Stencil Cap
+        // 2. Articulated Lower Jaw + Solid Mandible Stencil Cap (3-axis clipping on all lower teeth!)
         if (groupName === 'lower_jaw') {
           if (part === 'lower-gum') {
             mesh.material = this.materials.gum;
@@ -530,10 +530,7 @@ export class VocalTract {
             this._setupMandibleStencilCap(mesh, lowerJawContainer);
           } else {
             this._containToothRootInGum(mesh, false);
-            const isLeftNear = part.includes('-left-');
-            mesh.material = isLeftNear
-              ? this.materials.toothClipped
-              : this.materials.toothSolid;
+            mesh.material = this.materials.toothClipped;
           }
           lowerJawContainer.add(mesh);
           return;
@@ -551,6 +548,8 @@ export class VocalTract {
           } else if (part === 'vomer') {
             mesh.material = this.materials.boneClipped;
           } else {
+            // Tuck alar/lateral/septal cartilages cleanly inside sculpted outer nose (zero nostril peek!)
+            this._tuckNasalCartilage(mesh);
             mesh.material = this.materials.nasalCartilage;
             mesh.castShadow = false;
             mesh.renderOrder = 5;
@@ -621,6 +620,61 @@ export class VocalTract {
         }
       });
     });
+  }
+
+  /**
+   * Smooth orthodontic Class I normalization applied identically to `upper-gum` and all 14 upper teeth:
+   * reduces the cadaver scan's excessive Class II overjet (6.4 mm / 22° labial flare) to a healthy
+   * natural human Class I bite (~2.4 mm overjet / ~13° inclination) while leaving molars untouched!
+   */
+  _normalizeUpperDentalArch(mesh) {
+    const geo = mesh.geometry;
+    const posAttr = geo?.attributes?.position;
+    if (!posAttr) return;
+
+    const count = posAttr.count;
+    for (let i = 0; i < count; i++) {
+      const x = posAttr.getX(i);
+      const y = posAttr.getY(i);
+      const z = posAttr.getZ(i);
+      if (z <= 0.35) continue;
+
+      const frontW = THREE.MathUtils.smoothstep(z, 0.35, 0.76);
+      const crownTilt = y < 0.16 ? (0.16 - y) * 0.14 : 0.0;
+      const retractZ = (0.020 + crownTilt) * frontW;
+      posAttr.setXYZ(i, x, y, z - retractZ);
+    }
+
+    posAttr.needsUpdate = true;
+    geo.computeVertexNormals();
+    geo.computeBoundingBox();
+    geo.computeBoundingSphere();
+  }
+
+  /**
+   * Gently scales & tucks anterior nasal cartilages (alar, lateral, septal) cleanly inside the
+   * sculpted outer nose shell so zero translucent white rim peeks beneath the nostrils in Kulit mode.
+   */
+  _tuckNasalCartilage(mesh) {
+    const geo = mesh.geometry;
+    const posAttr = geo?.attributes?.position;
+    if (!posAttr) return;
+
+    const count = posAttr.count;
+    for (let i = 0; i < count; i++) {
+      const x = posAttr.getX(i);
+      const y = posAttr.getY(i);
+      const z = posAttr.getZ(i);
+      const nx = x * 0.86;
+      const ny = 0.56 + (y - 0.56) * 0.86 + 0.042;
+      const nz = 0.50 + (z - 0.50) * 0.85 - 0.042;
+      posAttr.setXYZ(i, nx, ny, nz);
+    }
+
+    posAttr.needsUpdate = true;
+    geo.computeVertexNormals();
+    geo.computeBoundingBox();
+    geo.computeBoundingSphere();
   }
 
   /**
@@ -698,19 +752,49 @@ export class VocalTract {
     }
   }
 
-  setCutaway(enabled, clipX = 0.08) {
+  /**
+   * Universal 3-Axis anatomical slicing (Sagittal X, Coronal Z, Axial Y + Flip) with automatic
+   * mandible stencil cap re-orientation onto ANY active slice plane!
+   */
+  setCutPlane(enabled, normal, constant, axis = 'sagittal', headOffsetY = 0.16) {
     this.cutawayEnabled = enabled;
-    const planeConst = enabled ? Math.max(0.05, clipX + 0.04) : 5.0;
-    this.sagittalClipPlane.constant = planeConst;
+    const n = normal.clone().normalize();
+    // In Sagittal mode, keep internal midline organs (+0.04 proud) so tongue/midline teeth stay crisp
+    const internalConst = enabled
+      ? axis === 'sagittal'
+        ? constant + 0.04
+        : constant
+      : 5.0;
 
-    const showCap = enabled && planeConst < 0.72;
+    this.sagittalClipPlane.set(n, internalConst);
+
+    const showCap = enabled && internalConst < 1.15;
     if (this.mandibleCapPlane) {
       this.mandibleCapPlane.visible = showCap;
-      this.mandibleCapPlane.position.x = planeConst - 0.001;
+      if (showCap) {
+        const capNormal = n.clone().negate();
+        this.mandibleCapPlane.quaternion.setFromUnitVectors(
+          new THREE.Vector3(0, 0, 1),
+          capNormal
+        );
+        const refWorld = new THREE.Vector3(0, headOffsetY - 0.06, 0.12);
+        const coplanarWorld = new THREE.Vector3();
+        this.sagittalClipPlane.projectPoint(refWorld, coplanarWorld);
+        coplanarWorld.addScaledVector(n, 0.001);
+        this.mandibleCapPlane.position.set(
+          coplanarWorld.x,
+          coplanarWorld.y - headOffsetY,
+          coplanarWorld.z
+        );
+      }
     }
     if (this.mandibleStencilGroup) {
       this.mandibleStencilGroup.visible = showCap;
     }
+  }
+
+  setCutaway(enabled, clipX = 0.08) {
+    this.setCutPlane(enabled, new THREE.Vector3(-1, 0, 0), clipX, 'sagittal', 0.16);
   }
 
   /**

@@ -94,7 +94,7 @@ const outerHead = new OuterHeadShell(headGroup, sceneManager.renderer, loadingMa
   onReady: () => syncLipsVisibility(),
 });
 const vocalTract = new VocalTract(headGroup, loadingManager);
-const tongue = new TongueMesh(headGroup, vocalTract.sagittalClipPlane);
+const tongue = new TongueMesh(headGroup);
 // Procedural fallback lips: uses the EXACT same clip plane as outerHead and only shows in "Kepala Simpel" mode!
 const lips = new LipsMesh(headGroup, outerHead.lipClipPlane);
 lips.setVisible(false);
@@ -123,6 +123,8 @@ const state = {
   loopPractice: false,
   compareMorphActive: false,
   viewMode: savedPrefs.viewMode,
+  sliceAxis: savedPrefs.sliceAxis || 'sagittal',
+  sliceFlip: Boolean(savedPrefs.sliceFlip),
   clipX: savedPrefs.clipX,
   opacity: savedPrefs.opacity,
 };
@@ -248,7 +250,10 @@ const btnQuizNewRound = document.getElementById('btn-quiz-new-round');
 
 // Controls & Layer Dissection
 const sliderCutaway = document.getElementById('slider-cutaway');
+const lblCutaway = document.getElementById('lbl-cutaway');
 const valCutaway = document.getElementById('val-cutaway');
+const sliceAxisButtons = document.querySelectorAll('#slice-axis-buttons button');
+const btnFlipSlice = document.getElementById('btn-flip-slice');
 const sliderOpacity = document.getElementById('slider-opacity');
 const valOpacity = document.getElementById('val-opacity');
 
@@ -751,26 +756,122 @@ function renderCompareButtons(activeLetter) {
 }
 
 // ============================================================================
-// 9. Core Letter Selection, Tahsin Drills & Pronunciation
+// 9. Multi-Axis Anatomical Slicing (Samping / Depan / Atas + Balik Sisi)
 // ============================================================================
-function updateCutawayUI(xVal, persist = true) {
-  state.clipX = xVal;
-  sliderCutaway.value = xVal;
-  outerHead.setClipX(xVal);
+const SLICE_AXES = {
+  sagittal: {
+    label: 'Posisi Belahan Samping',
+    shortName: 'Belah Samping',
+    min: -0.55,
+    max: 1.35,
+    defaultVal: 0.04,
+    wholeThreshold: 1.12,
+    getPlane: (val, flip) =>
+      flip
+        ? { normal: new THREE.Vector3(1, 0, 0), constant: val }
+        : { normal: new THREE.Vector3(-1, 0, 0), constant: val },
+    camPreset: (flip) => (flip ? 'sideLeft' : 'side'),
+  },
+  coronal: {
+    label: 'Posisi Belahan Depan',
+    shortName: 'Belah Depan',
+    min: -0.65,
+    max: 1.35,
+    defaultVal: 0.36,
+    wholeThreshold: 1.15,
+    getPlane: (val, flip) =>
+      flip
+        ? { normal: new THREE.Vector3(0, 0, 1), constant: val }
+        : { normal: new THREE.Vector3(0, 0, -1), constant: val },
+    camPreset: (flip) => (flip ? 'back' : 'front'),
+  },
+  axial: {
+    label: 'Posisi Belahan Atas',
+    shortName: 'Belah Atas',
+    min: -0.75,
+    max: 2.35,
+    defaultVal: 0.32,
+    wholeThreshold: 2.05,
+    getPlane: (val, flip) =>
+      flip
+        ? { normal: new THREE.Vector3(0, 1, 0), constant: val - 0.36 }
+        : { normal: new THREE.Vector3(0, -1, 0), constant: val },
+    camPreset: (flip) => (flip ? 'bottom' : 'top'),
+  },
+};
+
+function syncSliceAxisButtonsUI() {
+  const cfg = SLICE_AXES[state.sliceAxis] || SLICE_AXES.sagittal;
+  sliceAxisButtons.forEach((b) =>
+    b.classList.toggle('active', b.dataset.axis === state.sliceAxis)
+  );
+  if (btnFlipSlice) {
+    btnFlipSlice.classList.toggle('active', state.sliceFlip);
+    const flipLabels = {
+      sagittal: state.sliceFlip ? 'Sisi Kiri' : 'Balik Sisi',
+      coronal: state.sliceFlip ? 'Dari Belakang' : 'Balik Sisi',
+      axial: state.sliceFlip ? 'Dari Bawah' : 'Balik Sisi',
+    };
+    btnFlipSlice.textContent = flipLabels[state.sliceAxis] || 'Balik Sisi';
+  }
+  if (lblCutaway) lblCutaway.textContent = cfg.label;
+  sliderCutaway.min = String(cfg.min);
+  sliderCutaway.max = String(cfg.max);
+}
+
+function updateCutawayUI(val, persist = true) {
+  const cfg = SLICE_AXES[state.sliceAxis] || SLICE_AXES.sagittal;
+  const clamped = THREE.MathUtils.clamp(val, cfg.min, cfg.max);
+  state.clipX = clamped;
+  sliderCutaway.value = String(clamped);
+
+  const { normal, constant } = cfg.getPlane(clamped, state.sliceFlip);
+  const headOffsetY = headGroup.position.y || 0.16;
+
+  outerHead.setClipPlane(normal, constant);
+
+  const isWhole = clamped >= cfg.wholeThreshold;
   const enableInternalCut =
-    (state.viewMode === 'xray-cut' || state.viewMode === 'solid-cut') && xVal < 0.75;
-  vocalTract.setCutaway(enableInternalCut, xVal);
+    (state.viewMode === 'xray-cut' || state.viewMode === 'solid-cut') && !isWhole;
+
+  vocalTract.setCutPlane(enableInternalCut, normal, constant, state.sliceAxis, headOffsetY);
+  tongue.setCutPlane(enableInternalCut, normal, constant, state.sliceAxis, headOffsetY);
   sceneManager.requestShadowUpdate(true);
 
-  const isSagittal = xVal <= 0.14;
-  if (isSagittal) valCutaway.textContent = 'Terbuka (Tengah)';
-  else if (xVal >= 1.1) valCutaway.textContent = 'Tertutup Utuh';
-  else valCutaway.textContent = `${Math.round(((xVal + 0.35) / 1.8) * 100)}%`;
+  const isDefaultCut = Math.abs(clamped - cfg.defaultVal) <= 0.14;
+  if (isWhole) {
+    valCutaway.textContent = 'Tertutup Utuh';
+  } else if (isDefaultCut) {
+    valCutaway.textContent = 'Terbuka (Tengah)';
+  } else {
+    const pct = Math.round(((clamped - cfg.min) / (cfg.max - cfg.min)) * 100);
+    valCutaway.textContent = `${pct}%`;
+  }
 
-  qbtnSlice.classList.toggle('active', isSagittal);
-  qbtnSlice.textContent = isSagittal ? 'Belah Samping' : 'Kepala Utuh';
+  qbtnSlice.classList.toggle('active', !isWhole);
+  qbtnSlice.textContent = isWhole ? 'Kepala Utuh' : cfg.shortName;
 
-  if (persist) store.updatePref('clipX', xVal);
+  if (persist) {
+    store.updatePref('clipX', clamped);
+    store.updatePref('sliceAxis', state.sliceAxis);
+    store.updatePref('sliceFlip', state.sliceFlip);
+  }
+}
+
+function setSliceAxis(axis, { focusCam = true, persist = true } = {}) {
+  if (!SLICE_AXES[axis]) return;
+  state.sliceAxis = axis;
+  state.sliceFlip = false;
+  syncSliceAxisButtonsUI();
+  const cfg = SLICE_AXES[axis];
+  // Ensure an open cutaway mode is active when user picks a slice axis
+  if (state.viewMode === 'xray-full') {
+    applyViewMode('xray-cut', persist);
+  }
+  updateCutawayUI(cfg.defaultVal, persist);
+  if (focusCam) {
+    setActiveCamPreset(cfg.camPreset(false));
+  }
 }
 
 function setActiveCamPreset(presetKey) {
@@ -1259,9 +1360,7 @@ function applyViewMode(mode, persist = true) {
   state.viewMode = mode;
   viewModeButtons.forEach((b) => b.classList.toggle('active', b.dataset.mode === mode));
   outerHead.setViewMode(mode);
-
-  const internalCut = (mode === 'xray-cut' || mode === 'solid-cut') && state.clipX < 0.75;
-  vocalTract.setCutaway(internalCut, state.clipX);
+  updateCutawayUI(state.clipX, false);
   if (persist) store.updatePref('viewMode', mode);
 }
 
@@ -1282,6 +1381,20 @@ function setLabelsVisible(visible, persist = true) {
 
 viewModeButtons.forEach((btn) => {
   btn.addEventListener('click', () => applyViewMode(btn.dataset.mode, true));
+});
+
+sliceAxisButtons.forEach((btn) => {
+  btn.addEventListener('click', () => {
+    setSliceAxis(btn.dataset.axis, { focusCam: true, persist: true });
+  });
+});
+
+btnFlipSlice.addEventListener('click', () => {
+  state.sliceFlip = !state.sliceFlip;
+  syncSliceAxisButtonsUI();
+  updateCutawayUI(state.clipX, true);
+  const cfg = SLICE_AXES[state.sliceAxis] || SLICE_AXES.sagittal;
+  setActiveCamPreset(cfg.camPreset(state.sliceFlip));
 });
 
 sliderCutaway.addEventListener('input', (e) => {
@@ -1336,8 +1449,9 @@ qbtnFocus.addEventListener('click', () => {
 qbtnAirflow.addEventListener('click', () => setAirflowVisible(!chkAirflow.checked, true));
 qbtnLabels.addEventListener('click', () => setLabelsVisible(!chkLabels.checked, true));
 qbtnSlice.addEventListener('click', () => {
-  const currentlySagittal = state.clipX <= 0.14;
-  updateCutawayUI(currentlySagittal ? 1.25 : 0.04, true);
+  const cfg = SLICE_AXES[state.sliceAxis] || SLICE_AXES.sagittal;
+  const isWhole = state.clipX >= cfg.wholeThreshold;
+  updateCutawayUI(isWhole ? cfg.defaultVal : cfg.max, true);
 });
 
 chkAirflow.addEventListener('change', (e) => setAirflowVisible(e.target.checked, true));
@@ -1441,6 +1555,7 @@ function restoreSavedPreferences() {
   outerHead.setModelStyle(savedPrefs.simpleHead);
   syncLipsVisibility();
 
+  syncSliceAxisButtonsUI();
   applyViewMode(savedPrefs.viewMode, false);
   updateCutawayUI(savedPrefs.clipX, false);
 }

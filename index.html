@@ -390,12 +390,26 @@
             <button data-mode="hidden">Organ Saja</button>
           </div>
 
+          <div class="slice-axis-group">
+            <div class="slice-axis-head">
+              <span>Arah Belahan</span>
+              <button id="btn-flip-slice" type="button" class="flip-slice-btn" title="Balik arah potongan ke sisi berlawanan">
+                Balik Sisi
+              </button>
+            </div>
+            <div class="segmented segmented-3" id="slice-axis-buttons">
+              <button data-axis="sagittal" class="active">Samping</button>
+              <button data-axis="coronal">Depan</button>
+              <button data-axis="axial">Atas</button>
+            </div>
+          </div>
+
           <div class="slider-group">
             <label for="slider-cutaway">
-              <span>Buka / Tutup Sisi Kepala</span>
+              <span id="lbl-cutaway">Posisi Belahan Samping</span>
               <strong id="val-cutaway">Terbuka (Tengah)</strong>
             </label>
-            <input id="slider-cutaway" type="range" min="-0.35" max="1.45" step="0.02" value="0.04" />
+            <input id="slider-cutaway" type="range" min="-0.55" max="1.35" step="0.02" value="0.04" />
           </div>
 
           <div class="slider-group">
@@ -461,6 +475,7 @@
             <button data-preset="lips">Bibir</button>
             <button data-preset="dhad">Geraham (ض)</button>
             <button data-preset="front">Depan</button>
+            <button data-preset="top">Atas</button>
           </div>
 
           <div class="toggle-grid">

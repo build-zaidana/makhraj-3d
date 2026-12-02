@@ -28,6 +28,8 @@ export class OuterHeadShell {
     this.onReady = onReady;
     parentGroup.add(this.group);
 
+    this.clipNormal = new THREE.Vector3(-1, 0, 0);
+    this.clipConstant = 0.04;
     this.clipX = 0.04;
 
     this.xrayUniforms = {
@@ -37,7 +39,8 @@ export class OuterHeadShell {
       uFresnelPower: { value: 2.25 },
       uOpacity: { value: 0.78 },
       uTime: { value: 0 },
-      uClipX: { value: this.clipX },
+      uClipNormal: { value: this.clipNormal.clone() },
+      uClipConstant: { value: this.clipConstant },
       uEnableClip: { value: 1.0 },
       uScanlineIntensity: { value: 0.22 },
       uLightMode: { value: 0.0 },
@@ -177,11 +180,10 @@ export class OuterHeadShell {
       './models/facecap.glb',
       (gltf) => {
         const root = gltf.scene;
-        // Mathematically calibrated 1:1 onto our MRI incisors (Y=-0.008, Z=0.780),
-        // mandible chin (Y=-0.410, Z=0.655), and nasal cavity tip (Z=1.071),
-        // centering the midline exactly on X=0.000 with full nasal cover!
+        // Mathematically calibrated 1:1 onto our Class I MRI incisors (Y=-0.008, Z=0.740),
+        // mandible chin (Y=-0.410, Z=0.655), and nasal cavity tip (Z=1.01) with X midline = 0.000!
         root.scale.setScalar(1.40);
-        root.position.set(0.014, 0.582, -0.019);
+        root.position.set(0.014, 0.582, -0.046);
 
         this.glbContainer = new THREE.Group();
         this.glbContainer.add(root);
@@ -628,18 +630,15 @@ export class OuterHeadShell {
   }
 
   /**
-   * Computes exact watertight 2D cross-section polygons where `x = clipX` slices the morphed
-   * upper and lower 3D lips. Dirty-checked so it costs 0.000 ms when static and ~0.02 ms on change!
+   * Computes exact watertight 2D cross-section polygons where ANY active 3D slice plane
+   * (`dot(p, normal) + constant = 0`) intersects the morphed upper and lower 3D lips.
+   * Dirty-checked so it costs 0.000 ms when static and ~0.02 ms on change!
    */
   _updateLipCutCaps(force = false) {
     if (!this._lipCapData || !this.faceMesh) return;
 
     const enableClip = this.viewMode === 'xray-cut' || this.viewMode === 'solid-cut';
-    const showCaps =
-      !this.useProceduralFallback &&
-      this.lipsVisible &&
-      enableClip &&
-      Math.abs(this.clipX) < 0.31;
+    const showCaps = !this.useProceduralFallback && this.lipsVisible && enableClip;
 
     if (!showCaps) {
       if (this.upperCapMesh) this.upperCapMesh.visible = false;
@@ -648,9 +647,10 @@ export class OuterHeadShell {
       return;
     }
 
+    const n = this.clipNormal;
     const inf = this.faceMesh.morphTargetInfluences || [];
     const activeIndices = [];
-    let sig = `${Math.round(this.clipX * 1000)}`;
+    let sig = `${Math.round(n.x * 100)}:${Math.round(n.y * 100)}:${Math.round(n.z * 100)}:${Math.round(this.clipConstant * 1000)}`;
     for (let m = 0; m < inf.length; m++) {
       if (inf[m] > 0.001) {
         activeIndices.push(m);
@@ -669,7 +669,7 @@ export class OuterHeadShell {
       triIsUpper,
     } = this._lipCapData;
 
-    // Evaluate morphed world positions for the ~216 active lip vertices
+    // Evaluate morphed headGroup-space positions for the ~216 active lip vertices
     morphedPos.set(baseHeadPos);
     for (let k = 0; k < activeIndices.length; k++) {
       const m = activeIndices[k];
@@ -681,7 +681,13 @@ export class OuterHeadShell {
       }
     }
 
-    const clipX = this.clipX;
+    // Convert world clip plane constant into headGroup local space (headGroup sits at Y = +0.16)
+    const headOffsetY = this.group.matrixWorld.elements[13] || 0.16;
+    const nx = n.x;
+    const ny = n.y;
+    const nz = n.z;
+    const headConst = this.clipConstant + ny * headOffsetY;
+
     const upperPts = [];
     const lowerPts = [];
 
@@ -690,53 +696,59 @@ export class OuterHeadShell {
       const ib = compactTris[t + 1] * 3;
       const ic = compactTris[t + 2] * 3;
 
-      const xa = morphedPos[ia] - clipX;
-      const xb = morphedPos[ib] - clipX;
-      const xc = morphedPos[ic] - clipX;
+      const da = morphedPos[ia] * nx + morphedPos[ia + 1] * ny + morphedPos[ia + 2] * nz + headConst;
+      const db = morphedPos[ib] * nx + morphedPos[ib + 1] * ny + morphedPos[ib + 2] * nz + headConst;
+      const dc = morphedPos[ic] * nx + morphedPos[ic + 1] * ny + morphedPos[ic + 2] * nz + headConst;
 
-      if ((xa > 0 && xb > 0 && xc > 0) || (xa < 0 && xb < 0 && xc < 0)) continue;
+      if ((da > 0 && db > 0 && dc > 0) || (da < 0 && db < 0 && dc < 0)) continue;
 
       const target = triIsUpper[t / 3] ? upperPts : lowerPts;
       const pairs = [
-        [ia, xa, ib, xb],
-        [ib, xb, ic, xc],
-        [ic, xc, ia, xa],
+        [ia, da, ib, db],
+        [ib, db, ic, dc],
+        [ic, dc, ia, da],
       ];
       for (let p = 0; p < 3; p++) {
         const [i0, d0, i1, d1] = pairs[p];
         if ((d0 <= 0 && d1 > 0) || (d1 <= 0 && d0 > 0)) {
           const frac = -d0 / (d1 - d0);
-          const py = morphedPos[i0 + 1] + (morphedPos[i1 + 1] - morphedPos[i0 + 1]) * frac;
-          const pz = morphedPos[i0 + 2] + (morphedPos[i1 + 2] - morphedPos[i0 + 2]) * frac;
-          target.push([py, pz]);
+          const px = morphedPos[i0] + (morphedPos[i1] - morphedPos[i0]) * frac + nx * 0.0008;
+          const py = morphedPos[i0 + 1] + (morphedPos[i1 + 1] - morphedPos[i0 + 1]) * frac + ny * 0.0008;
+          const pz = morphedPos[i0 + 2] + (morphedPos[i1 + 2] - morphedPos[i0 + 2]) * frac + nz * 0.0008;
+          target.push([px, py, pz]);
         }
       }
     }
 
-    this._buildCapFan(this.upperCapMesh, upperPts, clipX - 0.0008);
-    this._buildCapFan(this.lowerCapMesh, lowerPts, clipX - 0.0008);
+    // Build orthonormal tangent frame (uAxis, vAxis) on the active slice plane for exact 2D fan ordering
+    const refUp = Math.abs(ny) < 0.9 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(0, 0, 1);
+    const uAxis = new THREE.Vector3().crossVectors(refUp, n).normalize();
+    const vAxis = new THREE.Vector3().crossVectors(n, uAxis).normalize();
+
+    this._buildCapFan3D(this.upperCapMesh, upperPts, uAxis, vAxis);
+    this._buildCapFan3D(this.lowerCapMesh, lowerPts, uAxis, vAxis);
   }
 
-  _buildCapFan(mesh, rawPts, xPlane) {
+  _buildCapFan3D(mesh, rawPts, uAxis, vAxis) {
     if (!mesh || rawPts.length < 3) {
       if (mesh) mesh.visible = false;
       return;
     }
 
-    // Deduplicate nearby intersection points (shared triangle edges produce identical hits)
     const pts = [];
     for (let i = 0; i < rawPts.length; i++) {
-      const [y, z] = rawPts[i];
+      const [x, y, z] = rawPts[i];
       let dup = false;
       for (let j = 0; j < pts.length; j++) {
-        const dy = pts[j][0] - y;
-        const dz = pts[j][1] - z;
-        if (dy * dy + dz * dz < 1e-6) {
+        const dx = pts[j][0] - x;
+        const dy = pts[j][1] - y;
+        const dz = pts[j][2] - z;
+        if (dx * dx + dy * dy + dz * dz < 1e-6) {
           dup = true;
           break;
         }
       }
-      if (!dup) pts.push([y, z]);
+      if (!dup) pts.push([x, y, z]);
     }
 
     if (pts.length < 3) {
@@ -744,16 +756,27 @@ export class OuterHeadShell {
       return;
     }
 
+    let cx = 0;
     let cy = 0;
     let cz = 0;
     for (let i = 0; i < pts.length; i++) {
-      cy += pts[i][0];
-      cz += pts[i][1];
+      cx += pts[i][0];
+      cy += pts[i][1];
+      cz += pts[i][2];
     }
+    cx /= pts.length;
     cy /= pts.length;
     cz /= pts.length;
 
-    pts.sort((a, b) => Math.atan2(a[0] - cy, a[1] - cz) - Math.atan2(b[0] - cy, b[1] - cz));
+    const projAngle = (pt) => {
+      const rx = pt[0] - cx;
+      const ry = pt[1] - cy;
+      const rz = pt[2] - cz;
+      const pu = rx * uAxis.x + ry * uAxis.y + rz * uAxis.z;
+      const pv = rx * vAxis.x + ry * vAxis.y + rz * vAxis.z;
+      return Math.atan2(pv, pu);
+    };
+    pts.sort((a, b) => projAngle(a) - projAngle(b));
 
     const maxAllowed = 38;
     const count = Math.min(pts.length, maxAllowed);
@@ -761,14 +784,14 @@ export class OuterHeadShell {
     const attr = geo.attributes.position;
     const arr = attr.array;
 
-    arr[0] = xPlane;
+    arr[0] = cx;
     arr[1] = cy;
     arr[2] = cz;
     for (let i = 0; i < count; i++) {
       const idx = (i + 1) * 3;
-      arr[idx] = xPlane;
-      arr[idx + 1] = pts[i][0];
-      arr[idx + 2] = pts[i][1];
+      arr[idx] = pts[i][0];
+      arr[idx + 1] = pts[i][1];
+      arr[idx + 2] = pts[i][2];
     }
 
     const indices = [];
@@ -809,7 +832,7 @@ export class OuterHeadShell {
     const isSolid = mode === 'solid-cut';
     const enableClip = mode === 'xray-cut' || mode === 'solid-cut';
     this.xrayUniforms.uEnableClip.value = enableClip ? 1.0 : 0.0;
-    this.lipClipPlane.constant = enableClip ? this.clipX : 10.0;
+    this.lipClipPlane.set(this.clipNormal, enableClip ? this.clipConstant : 10.0);
 
     const activeMat = isSolid ? this.solidMaterial : this.xrayMaterial;
     if (this.faceMesh) {
@@ -839,13 +862,20 @@ export class OuterHeadShell {
     this.xrayUniforms.uOpacity.value = value;
   }
 
-  setClipX(xValue) {
-    this.clipX = xValue;
-    this.xrayUniforms.uClipX.value = xValue;
-    this.solidClipPlane.constant = xValue;
+  setClipPlane(normal, constant) {
+    this.clipNormal.copy(normal).normalize();
+    this.clipConstant = constant;
+    this.clipX = constant;
+    this.xrayUniforms.uClipNormal.value.copy(this.clipNormal);
+    this.xrayUniforms.uClipConstant.value = constant;
+    this.solidClipPlane.set(this.clipNormal, constant);
     const enableClip = this.viewMode === 'xray-cut' || this.viewMode === 'solid-cut';
-    this.lipClipPlane.constant = enableClip ? xValue : 10.0;
+    this.lipClipPlane.set(this.clipNormal, enableClip ? constant : 10.0);
     this._updateLipCutCaps(false);
+  }
+
+  setClipX(xValue) {
+    this.setClipPlane(new THREE.Vector3(-1, 0, 0), xValue);
   }
 
   setModelStyle(useFallback) {

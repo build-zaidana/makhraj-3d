@@ -37,6 +37,26 @@ export const CAMERA_PRESETS = {
     target: new THREE.Vector3(0.38, 0.08, 0.0),
     label: 'Depan 360°',
   },
+  sideLeft: {
+    pos: new THREE.Vector3(-4.55, 0.24, 0.82),
+    target: new THREE.Vector3(0.0, 0.06, 0.42),
+    label: 'Samping Kiri',
+  },
+  back: {
+    pos: new THREE.Vector3(0.20, 0.24, -4.38),
+    target: new THREE.Vector3(0.0, 0.06, 0.0),
+    label: 'Belakang',
+  },
+  top: {
+    pos: new THREE.Vector3(0.18, 4.10, 1.35),
+    target: new THREE.Vector3(0.22, 0.04, 0.15),
+    label: 'Atas (Aksial)',
+  },
+  bottom: {
+    pos: new THREE.Vector3(0.18, -3.55, 1.65),
+    target: new THREE.Vector3(0.22, 0.14, 0.15),
+    label: 'Bawah (Aksial)',
+  },
 };
 
 export class SceneManager {

@@ -1703,6 +1703,48 @@ body.focus-3d .side-panel {
   grid-template-columns: 1fr 1fr !important;
 }
 
+.segmented-3 {
+  grid-template-columns: repeat(3, 1fr) !important;
+}
+
+.slice-axis-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.slice-axis-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+
+.flip-slice-btn {
+  padding: 4px 9px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--surface-solid);
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.14s;
+}
+
+.flip-slice-btn:hover {
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+.flip-slice-btn.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-fg);
+}
+
 .segmented button {
   padding: 7px 4px;
   border: none;

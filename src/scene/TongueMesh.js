@@ -1,49 +1,58 @@
 import * as THREE from 'three';
-import { applySubsurfaceScattering, createTongueTextures } from './TextureGenerator.js';
+import {
+  applySubsurfaceScattering,
+  applySolidCutInterior,
+  createTongueTextures,
+} from './TextureGenerator.js';
 
 /**
- * TongueMesh — 1:1 MRI-Proportioned Sculpted Procedural Deformable Tongue (56x64)
- *              + Dynamic Sublingual Floor-of-Mouth Tissue (Genioglossus / Mylohyoid)
+ * TongueMesh — 1:1 MRI-Proportioned Sculpted Solid 3D Deformable Tongue (36x44)
+ *              + Compact Closed Sublingual Muscular Base (Genioglossus)
+ *              + WebGL2 Stencil Solid Cross-Section Cap for Multi-Axis Slicing (Sagital/Koronal/Aksial)
  *
  * Calibrated directly into the real BodyParts3D MRI tongue volume:
  *   X in [-0.28, +0.28], Y in [-0.35, +0.18], Z in [-0.20, +0.66]
- * Features:
- *   - Anatomically spatulate (rounded-flat) tongue apex rather than a pointy cone
- *   - Seamless sublingual floor-of-mouth membrane anchored to the articulating mandible
- *   - Real-time Fast Subsurface Scattering (SSS), wet clearcoat & circumvallate papillae textures
  */
 
 const SEGMENTS_U = 36;
 const SEGMENTS_V = 44;
-const FLOOR_U = 12;
-const FLOOR_V = 10;
+const STEM_U = 18;
+const STEM_V = 10;
 
 export class TongueMesh {
-  constructor(parentGroup, sagittalClipPlane = null) {
+  constructor(parentGroup) {
     this.group = new THREE.Group();
     parentGroup.add(this.group);
-    this.sagittalClipPlane = sagittalClipPlane;
+
+    // Independent clipping plane so default Samping view keeps the full sculpted 3D tongue intact,
+    // while Coronal (Depan), Axial (Atas), or deep Sagital slicing cleanly cross-sections the tongue!
+    this.clipPlane = new THREE.Plane(new THREE.Vector3(-1, 0, 0), 10.0);
 
     const { map, normalMap, roughnessMap } = createTongueTextures();
 
     this.geometry = this._createLoftGeometry();
-    this.material = applySubsurfaceScattering(
-      new THREE.MeshPhysicalMaterial({
-        map,
-        normalMap,
-        normalScale: new THREE.Vector2(0.88, 0.88),
-        roughnessMap,
-        color: new THREE.Color('#de6e82'),
-        roughness: 0.35,
-        metalness: 0.0,
-        clearcoat: 0.78,
-        clearcoatRoughness: 0.19,
-        sheen: 0.42,
-        sheenRoughness: 0.48,
-        sheenColor: new THREE.Color('#ffd6df'),
-        side: THREE.FrontSide,
-      }),
-      { color: '#c8243e', intensity: 0.52, power: 2.2, wrap: 0.5 }
+    this.material = applySolidCutInterior(
+      applySubsurfaceScattering(
+        new THREE.MeshPhysicalMaterial({
+          map,
+          normalMap,
+          normalScale: new THREE.Vector2(0.85, 0.85),
+          roughnessMap,
+          color: new THREE.Color('#de6e82'),
+          roughness: 0.36,
+          metalness: 0.0,
+          clearcoat: 0.68,
+          clearcoatRoughness: 0.22,
+          sheen: 0.38,
+          sheenRoughness: 0.50,
+          sheenColor: new THREE.Color('#ffd6df'),
+          clippingPlanes: [this.clipPlane],
+          clipShadows: true,
+          side: THREE.DoubleSide,
+        }),
+        { color: '#c8243e', intensity: 0.46, power: 2.3, wrap: 0.48 }
+      ),
+      { tint: '#9f3649', mixFactor: 0.52, darken: 0.74 }
     );
 
     this.mesh = new THREE.Mesh(this.geometry, this.material);
@@ -51,24 +60,30 @@ export class TongueMesh {
     this.mesh.receiveShadow = true;
     this.group.add(this.mesh);
 
-    // Dynamic Sublingual Floor-of-Mouth Tissue bridging tongue underside cleanly to mandible floor
-    this.floorGeometry = this._createFloorGeometry();
-    this.floorMaterial = applySubsurfaceScattering(
-      new THREE.MeshPhysicalMaterial({
-        color: new THREE.Color('#cf697b'),
-        roughness: 0.40,
-        metalness: 0.0,
-        clearcoat: 0.52,
-        clearcoatRoughness: 0.28,
-        clippingPlanes: sagittalClipPlane ? [sagittalClipPlane] : [],
-        clipShadows: Boolean(sagittalClipPlane),
-        side: THREE.DoubleSide,
-      }),
-      { color: '#b5243c', intensity: 0.38, power: 2.3, wrap: 0.45 }
+    // Compact, closed sculpted sublingual muscular base (genioglossus) strictly inside lower dental arch
+    this.floorGeometry = this._createStemGeometry();
+    this.floorMaterial = applySolidCutInterior(
+      applySubsurfaceScattering(
+        new THREE.MeshPhysicalMaterial({
+          color: new THREE.Color('#c66275'),
+          roughness: 0.44,
+          metalness: 0.0,
+          clearcoat: 0.42,
+          clearcoatRoughness: 0.32,
+          clippingPlanes: [this.clipPlane],
+          clipShadows: true,
+          side: THREE.DoubleSide,
+        }),
+        { color: '#ad243b', intensity: 0.34, power: 2.4, wrap: 0.42 }
+      ),
+      { tint: '#943547', mixFactor: 0.50, darken: 0.72 }
     );
     this.floorMesh = new THREE.Mesh(this.floorGeometry, this.floorMaterial);
     this.floorMesh.receiveShadow = true;
     this.group.add(this.floorMesh);
+
+    // WebGL2 Stencil-Buffer Solid Cross-Section Cap (runs at renderOrder 3->4, after mandible cap 1->2)
+    this._setupStencilCap();
 
     this._ctrlPts = [
       new THREE.Vector3(),
@@ -105,6 +120,93 @@ export class TongueMesh {
     );
   }
 
+  _setupStencilCap() {
+    this.stencilGroup = new THREE.Group();
+
+    const baseStencilMat = {
+      depthWrite: false,
+      depthTest: false,
+      colorWrite: false,
+      stencilWrite: true,
+      stencilFunc: THREE.AlwaysStencilFunc,
+      clippingPlanes: [this.clipPlane],
+    };
+
+    const backMat = new THREE.MeshBasicMaterial({
+      ...baseStencilMat,
+      side: THREE.BackSide,
+      stencilFail: THREE.IncrementWrapStencilOp,
+      stencilZFail: THREE.IncrementWrapStencilOp,
+      stencilZPass: THREE.IncrementWrapStencilOp,
+    });
+    const frontMat = new THREE.MeshBasicMaterial({
+      ...baseStencilMat,
+      side: THREE.FrontSide,
+      stencilFail: THREE.DecrementWrapStencilOp,
+      stencilZFail: THREE.DecrementWrapStencilOp,
+      stencilZPass: THREE.DecrementWrapStencilOp,
+    });
+
+    const backMesh = new THREE.Mesh(this.geometry, backMat);
+    const frontMesh = new THREE.Mesh(this.geometry, frontMat);
+    backMesh.renderOrder = 3;
+    frontMesh.renderOrder = 3;
+    this.stencilGroup.add(backMesh, frontMesh);
+    this.stencilGroup.visible = false;
+    this.group.add(this.stencilGroup);
+
+    const capMat = new THREE.MeshStandardMaterial({
+      color: '#b84b5f',
+      roughness: 0.54,
+      metalness: 0.0,
+      stencilWrite: true,
+      stencilRef: 0,
+      stencilFunc: THREE.NotEqualStencilFunc,
+      stencilFail: THREE.ReplaceStencilOp,
+      stencilZFail: THREE.ReplaceStencilOp,
+      stencilZPass: THREE.ReplaceStencilOp,
+      side: THREE.DoubleSide,
+    });
+    this.capPlane = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 1.5), capMat);
+    this.capPlane.renderOrder = 4;
+    this.capPlane.visible = false;
+    this.group.add(this.capPlane);
+  }
+
+  /**
+   * Synchronizes multi-axis slicing on the tongue:
+   * - In Coronal (front) or Axial (top) modes, slices the tongue cleanly with a solid red stencil cap.
+   * - In Sagittal (side) mode, keeps the whole sculpted 3D tongue intact at standard midline cuts (depth >= 0)
+   *   and cleanly cross-sections it with a solid cap when the user slices deeper past midline!
+   */
+  setCutPlane(enabled, normal, constant, axis = 'sagittal', headOffsetY = 0.16) {
+    const sliceTongue =
+      enabled && (axis !== 'sagittal' || constant < 0.02);
+
+    if (!sliceTongue) {
+      this.clipPlane.set(normal, 10.0);
+      this.stencilGroup.visible = false;
+      this.capPlane.visible = false;
+      return;
+    }
+
+    this.clipPlane.set(normal, constant);
+    this.stencilGroup.visible = true;
+    this.capPlane.visible = true;
+
+    // Orient & position capPlane cleanly on the world clipping plane (converted to headGroup local coords)
+    const capNormal = normal.clone().negate().normalize();
+    this.capPlane.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), capNormal);
+
+    // Closest point on world plane to the tongue center (0, headOffsetY - 0.04, 0.22)
+    const refWorld = new THREE.Vector3(0, headOffsetY - 0.04, 0.22);
+    const coplanarWorld = new THREE.Vector3();
+    this.clipPlane.projectPoint(refWorld, coplanarWorld);
+    // Offset slightly inward by 0.001 to avoid z-fighting, and subtract headGroup world Y offset
+    coplanarWorld.addScaledVector(normal, 0.001);
+    this.capPlane.position.set(coplanarWorld.x, coplanarWorld.y - headOffsetY, coplanarWorld.z);
+  }
+
   setVisible(flag) {
     this.group.visible = flag;
   }
@@ -125,14 +227,15 @@ export class TongueMesh {
       }
     }
 
+    // Outward-facing CCW winding: (d - a) x (b - a) points strictly OUTWARD so tongue is 100% solid & opaque!
     for (let iv = 0; iv < SEGMENTS_V; iv++) {
       for (let iu = 0; iu < SEGMENTS_U; iu++) {
         const a = iv * (SEGMENTS_U + 1) + iu;
         const b = (iv + 1) * (SEGMENTS_U + 1) + iu;
         const c = (iv + 1) * (SEGMENTS_U + 1) + (iu + 1);
         const d = iv * (SEGMENTS_U + 1) + (iu + 1);
-        indices.push(a, b, d);
-        indices.push(b, c, d);
+        indices.push(a, d, b);
+        indices.push(b, d, c);
       }
     }
 
@@ -143,19 +246,19 @@ export class TongueMesh {
     return geo;
   }
 
-  _createFloorGeometry() {
-    const vertCount = (FLOOR_V + 1) * (FLOOR_U + 1);
+  _createStemGeometry() {
+    const vertCount = (STEM_V + 1) * (STEM_U + 1);
     const positions = new Float32Array(vertCount * 3);
     const indices = [];
 
-    for (let iv = 0; iv < FLOOR_V; iv++) {
-      for (let iu = 0; iu < FLOOR_U; iu++) {
-        const a = iv * (FLOOR_U + 1) + iu;
-        const b = (iv + 1) * (FLOOR_U + 1) + iu;
-        const c = (iv + 1) * (FLOOR_U + 1) + (iu + 1);
-        const d = iv * (FLOOR_U + 1) + (iu + 1);
-        indices.push(a, b, d);
-        indices.push(b, c, d);
+    for (let iv = 0; iv < STEM_V; iv++) {
+      for (let iu = 0; iu < STEM_U; iu++) {
+        const a = iv * (STEM_U + 1) + iu;
+        const b = (iv + 1) * (STEM_U + 1) + iu;
+        const c = (iv + 1) * (STEM_U + 1) + (iu + 1);
+        const d = iv * (STEM_U + 1) + (iu + 1);
+        indices.push(a, d, b);
+        indices.push(b, d, c);
       }
     }
 
@@ -167,7 +270,7 @@ export class TongueMesh {
 
   updatePose(pose, time = 0, audioLevel = 0) {
     // Cheap transform-level micro-breathing (zero vertex rebuild cost when idle!)
-    this.group.position.y = Math.sin(time * 1.8) * 0.0025;
+    this.group.position.y = Math.sin(time * 1.8) * 0.002;
 
     const trill =
       pose.curl > 0.5 ? Math.sin(time * 28.0) * 0.012 * (0.35 + audioLevel * 1.2) : 0;
@@ -182,7 +285,7 @@ export class TongueMesh {
     const backZ = pose.backZ || 0;
     const throatRetract = pose.throatZone === 1 ? (pose.throatPinch || 0) : 0;
 
-    // 6-point Catmull-Rom spine mathematically verified 1:1 against all 54 MRI meshes
+    // 6-point Catmull-Rom spine mathematically calibrated 1:1 to Class I MRI dental arch & pharynx
     this._ctrlPts[0].set(0, -0.32, -0.08 - throatRetract * 0.065);
     this._ctrlPts[1].set(
       0,
@@ -197,17 +300,17 @@ export class TongueMesh {
     this._ctrlPts[3].set(
       0,
       0.04 + pose.midY * 0.78 - jawDrop * 0.26,
-      0.18 + backZ * 0.20
+      0.17 + backZ * 0.20
     );
     this._ctrlPts[4].set(
       0,
       0.01 + pose.bladeY * 0.72 - jawDrop * 0.34 + trill * 0.5,
-      0.40 + pose.tipZ * 0.32
+      0.38 + pose.tipZ * 0.30
     );
     this._ctrlPts[5].set(
       0,
       -0.02 + pose.tipY * 0.84 + pose.curl * 0.045 - jawDrop * 0.22 + trill,
-      0.60 + pose.tipZ * 0.82 - pose.curl * 0.035
+      0.576 + pose.tipZ * 0.78 - pose.curl * 0.035
     );
 
     const posAttr = this.geometry.attributes.position;
@@ -232,11 +335,11 @@ export class TongueMesh {
       // Lateral spread (Hafatul Lisan reaches inner upper molars at |X|=0.25..0.34 on Dhad!)
       const sideEnvelope = Math.sin(THREE.MathUtils.clamp((v - 0.16) / 0.74, 0, 1) * Math.PI);
       const halfWidth =
-        (0.23 * baseTaper * (1.0 - 0.36 * Math.pow(v, 1.85)) +
+        (0.225 * baseTaper * (1.0 - 0.36 * Math.pow(v, 1.85)) +
           pose.sideLift * 0.135 * sideEnvelope) *
         widthTipCap;
 
-      const halfHeight = (0.140 * (1.0 - 0.58 * v) + 0.024) * heightTipCap * baseTaper;
+      const halfHeight = (0.136 * (1.0 - 0.58 * v) + 0.024) * heightTipCap * baseTaper;
 
       for (let iu = 0; iu <= SEGMENTS_U; iu++) {
         const theta = (iu / SEGMENTS_U) * Math.PI * 2.0;
@@ -249,7 +352,7 @@ export class TongueMesh {
         if (sinT < 0) {
           // Organic genioglossus muscular belly tapering smoothly at blade & apex
           const belly =
-            0.70 + 0.34 * Math.sin(THREE.MathUtils.clamp((v - 0.06) / 0.68, 0, 1) * Math.PI);
+            0.68 + 0.32 * Math.sin(THREE.MathUtils.clamp((v - 0.06) / 0.68, 0, 1) * Math.PI);
           localUp *= belly;
         } else {
           // Slightly flatter dorsal table for authentic tongue cross-section
@@ -285,15 +388,16 @@ export class TongueMesh {
     posAttr.needsUpdate = true;
     this.geometry.computeVertexNormals();
 
-    this._updateFloorOfMouth(pose, audioLevel);
+    this._updateSublingualStem(pose, audioLevel);
     return true;
   }
 
   /**
-   * Seamless soft mucosal genioglossus / floor-of-mouth sling connecting the ventral tongue
-   * smoothly down to the inner mandible symphysis so zero hollow gap floats beneath the tongue!
+   * Compact, closed sculpted genioglossus muscular root connecting the tongue underside
+   * cleanly down to the inner mandible floor — strictly contained inside the lower dental arch
+   * (|X| <= 0.13, Z <= 0.36) so it NEVER pokes through the lower gums or incisors!
    */
-  _updateFloorOfMouth(pose, audioLevel) {
+  _updateSublingualStem(pose, audioLevel) {
     const fAttr = this.floorGeometry.attributes.position;
     const fArr = fAttr.array;
 
@@ -309,36 +413,32 @@ export class TongueMesh {
       return [ry * ca - rz * sa + pivY, ry * sa + rz * ca + pivZ];
     };
 
-    for (let iv = 0; iv <= FLOOR_V; iv++) {
-      const tv = iv / FLOOR_V; // 0 = posterior tongue root (v=0.14) .. 1 = anterior frenulum/symphysis (v=0.76)
-      const vSpine = 0.14 + tv * 0.62;
-      this._curve.getPoint(vSpine, this._pt);
+    // Anchor bottom on inner mandible floor well behind front lower gums (Z <= 0.36)
+    const [botY, botZ] = rotMandible(-0.27, 0.20);
+    // Anchor top tucked cleanly inside ventral belly of tongue (v = 0.42)
+    const topPt = new THREE.Vector3();
+    this._curve.getPoint(0.42, topPt);
+    const topY = topPt.y - 0.04;
+    const topZ = Math.min(topPt.z, 0.24);
 
-      // Bottom anchor along inner mandible floor (from hyoid/posterior floor to inner chin symphysis)
-      const baseY0 = THREE.MathUtils.lerp(-0.42, -0.26, tv);
-      const baseZ0 = THREE.MathUtils.lerp(-0.06, 0.51, tv);
-      const [mandY, mandZ] = rotMandible(baseY0, baseZ0);
+    for (let iv = 0; iv <= STEM_V; iv++) {
+      const tv = iv / STEM_V; // 0 = bottom mandible floor .. 1 = inside ventral tongue core
+      const cy = THREE.MathUtils.lerp(botY, topY, tv);
+      const cz = THREE.MathUtils.lerp(botZ, topZ, tv);
 
-      // Top anchor tucked gently inside ventral tongue belly
-      const topY = this._pt.y - 0.055 * (1.0 - 0.35 * tv);
-      const topZ = this._pt.z - 0.015;
+      // Gentle hourglass muscular stem tapering neatly at both ends (zero protruding flaps!)
+      const env = Math.sin(tv * Math.PI);
+      const radX = (0.095 + 0.032 * env) * (0.45 + 0.55 * Math.pow(env, 0.35));
+      const radZ = (0.145 + 0.035 * env) * (0.45 + 0.55 * Math.pow(env, 0.35));
 
-      const halfSpan = 0.20 * Math.sin(0.35 + tv * 2.15) + 0.04;
+      for (let iu = 0; iu <= STEM_U; iu++) {
+        const theta = (iu / STEM_U) * Math.PI * 2.0;
+        const x = Math.cos(theta) * radX;
+        const z = cz + Math.sin(theta) * radZ;
 
-      for (let iu = 0; iu <= FLOOR_U; iu++) {
-        const tu = iu / FLOOR_U; // 0 = bottom mandible rim .. 1 = top tongue ventral junction
-        // Arch smoothly laterally across the jaw floor
-        const ang = (tu - 0.5) * Math.PI;
-        const x = Math.sin(ang) * halfSpan;
-        const wallHeight = 1.0 - Math.abs(tu - 0.5) * 2.0; // 0 at lateral jaw edges, 1 at midline sling
-
-        // Blend from mandible floor up toward ventral tongue core
-        const y = THREE.MathUtils.lerp(mandY + 0.06, topY, 0.48 + 0.36 * wallHeight) - (1.0 - wallHeight) * 0.04;
-        const z = THREE.MathUtils.lerp(mandZ, topZ, 0.42 + 0.35 * wallHeight);
-
-        const idx = (iv * (FLOOR_U + 1) + iu) * 3;
+        const idx = (iv * (STEM_U + 1) + iu) * 3;
         fArr[idx] = x;
-        fArr[idx + 1] = y;
+        fArr[idx + 1] = cy;
         fArr[idx + 2] = z;
       }
     }

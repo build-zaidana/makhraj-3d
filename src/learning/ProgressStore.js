@@ -18,6 +18,8 @@ const DEFAULT_DATA = {
     theme: 'light',
     welcomeDismissed: false,
     viewMode: 'xray-cut',
+    sliceAxis: 'sagittal',
+    sliceFlip: false,
     clipX: 0.04,
     opacity: 0.72,
     showAirflow: true,
