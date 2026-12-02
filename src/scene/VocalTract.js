@@ -57,12 +57,12 @@ export class VocalTract {
     this.velumOpenState = 0.0; // 0 = lifted (oral seal), 1 = dropped (Ghunnah nasal port open!)
     this.palateGeo = null;
     this._palateOralCurve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(0, 0.165, 0.635),
-      new THREE.Vector3(0, 0.245, 0.48),
+      new THREE.Vector3(0, 0.165, 0.615),
+      new THREE.Vector3(0, 0.245, 0.46),
       new THREE.Vector3(0, 0.295, 0.24),
-      new THREE.Vector3(0, 0.295, -0.02),
-      new THREE.Vector3(0, 0.265, -0.20),
-      new THREE.Vector3(0, 0.215, -0.33),
+      new THREE.Vector3(0, 0.295, 0.00),
+      new THREE.Vector3(0, 0.265, -0.17),
+      new THREE.Vector3(0, 0.215, -0.295),
     ]);
 
     // Grouped WebGL2 Stencil Solid Cross-Section Caps (bones, cartilage/trachea, pink mucosa/gums/palate/floor, teeth!)
@@ -178,10 +178,10 @@ export class VocalTract {
           normalMap: palateTex.normalMap,
           normalScale: new THREE.Vector2(0.70, 0.70),
           color: '#dd8e9e',
-          roughness: 0.38,
-          clearcoat: 0.58,
-          clearcoatRoughness: 0.26,
-          sheen: 0.30,
+          roughness: 0.44,
+          clearcoat: 0.26,
+          clearcoatRoughness: 0.36,
+          sheen: 0.24,
           sheenColor: new THREE.Color('#ffe0e8'),
           clippingPlanes: [this.sagittalClipPlane],
           clipShadows: true,
@@ -387,10 +387,10 @@ export class VocalTract {
 
       // Mobile soft palate / velum zone begins smoothly behind the hard/soft junction (tz > 0.56)
       const mobile = THREE.MathUtils.smoothstep(tz, 0.54, 1.0);
-      // At velumOpen=0 (oral): lift rear velum slightly back (+0.032 Y, -0.025 Z) to seal nasopharynx
-      // At velumOpen=1 (Ghunnah ن/م): drop velum cleanly (-0.048 Y, +0.042 Z) to open nasal port!
-      const velumDY = mobile * THREE.MathUtils.lerp(0.028, -0.048, velumOpen);
-      const velumDZ = mobile * THREE.MathUtils.lerp(-0.024, 0.044, velumOpen);
+      // At velumOpen=0 (oral): lift rear velum cleanly to kiss nasopharyngeal wall (Z ≈ -0.315, zero wall crash!)
+      // At velumOpen=1 (Ghunnah ن/م): drop velum cleanly (-0.048 Y, +0.040 Z) to open nasal port!
+      const velumDY = mobile * THREE.MathUtils.lerp(0.024, -0.048, velumOpen);
+      const velumDZ = mobile * THREE.MathUtils.lerp(-0.020, 0.040, velumOpen);
 
       const centerY = pt.y + velumDY;
       const centerZ = pt.z + velumDZ;
@@ -610,15 +610,20 @@ export class VocalTract {
         // 4. Real Pharynx Muscular Wall & Real Musculus Uvulae (with physical constriction handles!)
         if (groupName === 'pharynx') {
           if (part === 'musculus-uvulae') {
+            // Hang uvula cleanly downward from the free posterior tip of the soft palate (in front of throat wall!)
             const uvPivot = new THREE.Group();
-            uvPivot.position.set(0, 0.30, -0.33);
-            mesh.position.set(0, -0.30, 0.33);
+            uvPivot.position.set(0, 0.255, -0.305);
+            mesh.position.set(0, -0.318, 0.355);
             mesh.material = this.materials.uvula;
             uvPivot.add(mesh);
             this._registerStencilSolid(mesh, 'mucosa', uvPivot);
             this.layers.pharynx.add(uvPivot);
             this.uvulaPivot = uvPivot;
           } else if (part === 'superior-constrictor' || part === 'levator-veli-palatini') {
+            if (part === 'levator-veli-palatini') {
+              // Levator veli palatini inserts onto the SUPERIOR face of the soft palate — never pokes through underside!
+              this._seatAbovePalate(mesh, 0.305);
+            }
             mesh.material = this.pharynxZoneMats.upper;
             this.layers.pharynx.add(mesh);
             if (part === 'superior-constrictor') {
@@ -1026,7 +1031,7 @@ export class VocalTract {
     }
 
     if (this.uvulaPivot) {
-      const targetRot = isNasal ? 0.34 : -0.22;
+      const targetRot = isNasal ? 0.22 : -0.16;
       this.uvulaPivot.rotation.x = THREE.MathUtils.lerp(
         this.uvulaPivot.rotation.x,
         targetRot,
@@ -1034,12 +1039,12 @@ export class VocalTract {
       );
       this.uvulaPivot.position.y = THREE.MathUtils.lerp(
         this.uvulaPivot.position.y,
-        isNasal ? 0.255 : 0.325,
+        isNasal ? 0.188 : 0.252,
         0.14
       );
       this.uvulaPivot.position.z = THREE.MathUtils.lerp(
         this.uvulaPivot.position.z,
-        isNasal ? -0.295 : -0.352,
+        isNasal ? -0.255 : -0.305,
         0.14
       );
     }
