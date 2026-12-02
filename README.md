@@ -30,6 +30,20 @@ Aplikasi web 3D interaktif gratis berbasis **Three.js + WebGL2** untuk membantu 
 5. **Procedural Geometry & Textures:** `TongueMesh.js` (deformasi spline real-time) + `TextureGenerator.js` (diffuse, normal, & roughness maps 512px–1024px termasuk podium motif geometris Islam 8-sudut).
 
 ## Cara Menjalankan
+
+### Docker Compose
+
+Jalankan dari folder proyek:
+
+```bash
+docker compose up
+```
+
+Buka [localhost:8080](http://localhost:8080). Setelah mengubah kode, jalankan
+`docker compose up --build` untuk membangun ulang website.
+
+### Pengembangan dengan npm
+
 ```bash
 npm install
 npm run dev
