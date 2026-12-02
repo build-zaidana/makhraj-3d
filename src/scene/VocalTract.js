@@ -65,11 +65,13 @@ export class VocalTract {
       new THREE.Vector3(0, 0.215, -0.33),
     ]);
 
-    // Stencil solid cross-section cap plane for mandible
-    this.mandibleCapPlane = null;
-    this.mandibleStencilGroup = null;
+    // Grouped WebGL2 Stencil Solid Cross-Section Caps (bones, cartilage/trachea, pink mucosa/gums/palate/floor, teeth!)
+    this.stencilGroups = [];
+    this.stencilCapPlanes = [];
+    this._stencilPasses = {};
 
     this._initMaterials();
+    this._initStencilCapPasses();
     this._buildDynamicPalateVelum();
     this._loadUnifiedAnatomyGLB();
   }
@@ -304,51 +306,53 @@ export class VocalTract {
       }
     }
 
-    // Bottom oral surface & Top nasal surface
+    // Bottom oral surface (outward -Y) & Top nasal surface (outward +Y)
+    const off = PALATE_SEG_X + 1;
     for (let iz = 0; iz < PALATE_SEG_Z; iz++) {
       for (let ix = 0; ix < PALATE_SEG_X; ix++) {
         const bA = iz * ringCount + ix;
         const bB = (iz + 1) * ringCount + ix;
         const bC = (iz + 1) * ringCount + (ix + 1);
         const bD = iz * ringCount + (ix + 1);
-        indices.push(bA, bD, bB, bB, bD, bC);
+        // Bottom oral surface (outward normal -Y)
+        indices.push(bA, bB, bD, bB, bC, bD);
 
-        const off = PALATE_SEG_X + 1;
+        // Top nasal surface (outward normal +Y)
         const tA = bA + off;
         const tB = bB + off;
         const tC = bC + off;
         const tD = bD + off;
-        indices.push(tA, tB, tD, tB, tC, tD);
+        indices.push(tA, tD, tB, tB, tD, tC);
       }
 
-      // Close left & right lateral borders
+      // Close left (-X outward) & right (+X outward) lateral borders
       const lB0 = iz * ringCount;
       const lB1 = (iz + 1) * ringCount;
-      const lT0 = lB0 + PALATE_SEG_X + 1;
-      const lT1 = lB1 + PALATE_SEG_X + 1;
-      indices.push(lB0, lB1, lT0, lB1, lT1, lT0);
+      const lT0 = lB0 + off;
+      const lT1 = lB1 + off;
+      indices.push(lT0, lT1, lB0, lT1, lB1, lB0);
 
       const rB0 = iz * ringCount + PALATE_SEG_X;
       const rB1 = (iz + 1) * ringCount + PALATE_SEG_X;
-      const rT0 = rB0 + PALATE_SEG_X + 1;
-      const rT1 = rB1 + PALATE_SEG_X + 1;
-      indices.push(rB0, rT0, rB1, rB1, rT0, rT1);
+      const rT0 = rB0 + off;
+      const rT1 = rB1 + off;
+      indices.push(rT0, rB0, rT1, rT1, rB0, rB1);
     }
 
-    // Close posterior velar free edge (iz = PALATE_SEG_Z) and anterior alveolar edge (iz = 0)
+    // Close anterior alveolar edge (+Z outward, iz = 0) & posterior velar edge (-Z outward, iz = PALATE_SEG_Z)
     for (let ix = 0; ix < PALATE_SEG_X; ix++) {
       const fB0 = ix;
       const fB1 = ix + 1;
-      const fT0 = fB0 + PALATE_SEG_X + 1;
-      const fT1 = fB1 + PALATE_SEG_X + 1;
-      indices.push(fB0, fT0, fB1, fB1, fT0, fT1);
+      const fT0 = fB0 + off;
+      const fT1 = fB1 + off;
+      indices.push(fT0, fB0, fT1, fT1, fB0, fB1);
 
       const pBase = PALATE_SEG_Z * ringCount;
       const pB0 = pBase + ix;
       const pB1 = pBase + ix + 1;
-      const pT0 = pB0 + PALATE_SEG_X + 1;
-      const pT1 = pB1 + PALATE_SEG_X + 1;
-      indices.push(pB0, pB1, pT0, pB1, pT1, pT0);
+      const pT0 = pB0 + off;
+      const pT1 = pB1 + off;
+      indices.push(pT0, pT1, pB0, pT1, pB1, pB0);
     }
 
     this.palateGeo = new THREE.BufferGeometry();
@@ -362,6 +366,7 @@ export class VocalTract {
     palateMesh.castShadow = true;
     palateMesh.receiveShadow = true;
     this.layers.pharynx.add(palateMesh);
+    this._registerStencilSolid(palateMesh, 'mucosa', this.layers.pharynx);
   }
 
   /**
@@ -419,12 +424,17 @@ export class VocalTract {
   }
 
   /**
-   * Builds a true WebGL2 Stencil-Buffer Cross-Section Cap for the articulating mandible
-   * so slicing the lower jaw in Sagital view renders solid warm trabecular bone instead of a hollow shell!
+   * Initializes 4 grouped WebGL2 Stencil-Buffer Solid Cross-Section Cap passes so EVERY watertight
+   * sliced organ (bones, trachea/cartilage, pink gums/palate/floor/epiglottis/uvula, and all 28 teeth)
+   * renders as a solid filled anatomical cross-section from ANY slice direction!
    */
-  _setupMandibleStencilCap(mandibleMesh, lowerJawContainer) {
-    const geo = mandibleMesh.geometry;
-    const stencilGroup = new THREE.Group();
+  _initStencilCapPasses() {
+    const configs = [
+      { key: 'bone', color: '#cfc2ac', roughness: 0.72, order: 1, offset: 0.0018 },
+      { key: 'cartilage', color: '#cfd2d8', roughness: 0.56, order: 3, offset: 0.0015 },
+      { key: 'mucosa', color: '#c05e72', roughness: 0.50, order: 5, offset: 0.0012 },
+      { key: 'teeth', color: '#e6decb', roughness: 0.34, order: 7, offset: 0.0008 },
+    ];
 
     const baseStencilMat = {
       depthWrite: false,
@@ -435,50 +445,68 @@ export class VocalTract {
       clippingPlanes: [this.sagittalClipPlane, this.bottomClipPlane],
     };
 
-    const backMat = new THREE.MeshBasicMaterial({
-      ...baseStencilMat,
-      side: THREE.BackSide,
-      stencilFail: THREE.IncrementWrapStencilOp,
-      stencilZFail: THREE.IncrementWrapStencilOp,
-      stencilZPass: THREE.IncrementWrapStencilOp,
-    });
-    const backMesh = new THREE.Mesh(geo, backMat);
-    backMesh.renderOrder = 1;
+    configs.forEach((cfg) => {
+      const backMat = new THREE.MeshBasicMaterial({
+        ...baseStencilMat,
+        side: THREE.BackSide,
+        stencilFail: THREE.IncrementWrapStencilOp,
+        stencilZFail: THREE.IncrementWrapStencilOp,
+        stencilZPass: THREE.IncrementWrapStencilOp,
+      });
+      const frontMat = new THREE.MeshBasicMaterial({
+        ...baseStencilMat,
+        side: THREE.FrontSide,
+        stencilFail: THREE.DecrementWrapStencilOp,
+        stencilZFail: THREE.DecrementWrapStencilOp,
+        stencilZPass: THREE.DecrementWrapStencilOp,
+      });
 
-    const frontMat = new THREE.MeshBasicMaterial({
-      ...baseStencilMat,
-      side: THREE.FrontSide,
-      stencilFail: THREE.DecrementWrapStencilOp,
-      stencilZFail: THREE.DecrementWrapStencilOp,
-      stencilZPass: THREE.DecrementWrapStencilOp,
-    });
-    const frontMesh = new THREE.Mesh(geo, frontMat);
-    frontMesh.renderOrder = 1;
+      const capMat = new THREE.MeshStandardMaterial({
+        color: cfg.color,
+        roughness: cfg.roughness,
+        metalness: 0.0,
+        clippingPlanes: [this.bottomClipPlane],
+        stencilWrite: true,
+        stencilRef: 0,
+        stencilFunc: THREE.NotEqualStencilFunc,
+        stencilFail: THREE.ReplaceStencilOp,
+        stencilZFail: THREE.ReplaceStencilOp,
+        stencilZPass: THREE.ReplaceStencilOp,
+        side: THREE.DoubleSide,
+      });
+      const capPlane = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 2.6), capMat);
+      capPlane.renderOrder = cfg.order + 1;
+      capPlane.visible = false;
+      this.group.add(capPlane);
 
-    stencilGroup.add(backMesh, frontMesh);
-    lowerJawContainer.add(stencilGroup);
-    this.mandibleStencilGroup = stencilGroup;
-
-    // Warm matte trabecular cross-section bone cap plane aligned directly onto sagittalClipPlane!
-    const capMat = new THREE.MeshStandardMaterial({
-      color: '#ccc0aa',
-      roughness: 0.72,
-      metalness: 0.0,
-      clippingPlanes: [this.bottomClipPlane],
-      stencilWrite: true,
-      stencilRef: 0,
-      stencilFunc: THREE.NotEqualStencilFunc,
-      stencilFail: THREE.ReplaceStencilOp,
-      stencilZFail: THREE.ReplaceStencilOp,
-      stencilZPass: THREE.ReplaceStencilOp,
-      side: THREE.DoubleSide,
+      this.stencilCapPlanes.push({ mesh: capPlane, offset: cfg.offset });
+      this._stencilPasses[cfg.key] = { backMat, frontMat, order: cfg.order };
     });
-    const capPlane = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 2.2), capMat);
-    capPlane.rotation.y = Math.PI * 0.5; // Normal faces +X (toward sagittal side camera)
-    capPlane.position.set(this.sagittalClipPlane.constant, -0.05, 0.12);
-    capPlane.renderOrder = 2;
-    this.layers.jaw.add(capPlane);
-    this.mandibleCapPlane = capPlane;
+  }
+
+  /**
+   * Registers a watertight closed mesh into one of the 4 grouped stencil solid-fill passes.
+   * Placed inside the exact same parent container (e.g. lowerJawContainer / epiglottisPivot) so
+   * articulated organs keep their solid cross-section cap in 1:1 lockstep with motion!
+   */
+  _registerStencilSolid(mesh, groupKey, parentContainer) {
+    const pass = this._stencilPasses[groupKey];
+    if (!pass || !mesh?.geometry || !parentContainer) return;
+
+    const grp = new THREE.Group();
+    grp.position.copy(mesh.position);
+    grp.quaternion.copy(mesh.quaternion);
+    grp.scale.copy(mesh.scale);
+
+    const backMesh = new THREE.Mesh(mesh.geometry, pass.backMat);
+    const frontMesh = new THREE.Mesh(mesh.geometry, pass.frontMat);
+    backMesh.renderOrder = pass.order;
+    frontMesh.renderOrder = pass.order;
+
+    grp.add(backMesh, frontMesh);
+    grp.visible = this.cutawayEnabled;
+    parentContainer.add(grp);
+    this.stencilGroups.push(grp);
   }
 
   _loadUnifiedAnatomyGLB() {
@@ -509,36 +537,45 @@ export class VocalTract {
         mesh.castShadow = isShadowCaster;
         mesh.receiveShadow = true;
 
-        // 1. Upper Dental Arch (Class I orthodontic normalization + root-in-gum containment + 3-axis clipping!)
+        // 1. Upper Dental Arch (Class I orthodontic normalization + root-in-gum containment + solid stencil caps!)
         if (groupName === 'upper_dental') {
           if (part === 'upper-gum') {
             this._normalizeUpperDentalArch(mesh);
             mesh.material = this.materials.gum;
+            this.layers.jaw.add(mesh);
+            this._registerStencilSolid(mesh, 'mucosa', this.layers.jaw);
           } else if (part.includes('palatine')) {
             // Keep bony palatine plate strictly ABOVE the pink hard palate mucosa (zero bone poking into mouth!)
             this._seatAbovePalate(mesh, 0.368);
             mesh.material = this.materials.boneClipped;
+            this.layers.jaw.add(mesh);
+            this._registerStencilSolid(mesh, 'bone', this.layers.jaw);
           } else {
             this._normalizeUpperDentalArch(mesh);
             this._containToothRootInGum(mesh, true);
             mesh.material = this.materials.toothClipped;
+            this.layers.jaw.add(mesh);
+            this._registerStencilSolid(mesh, 'teeth', this.layers.jaw);
           }
-          this.layers.jaw.add(mesh);
           return;
         }
 
-        // 2. Articulated Lower Jaw + Solid Mandible Stencil Cap (3-axis clipping on all lower teeth!)
+        // 2. Articulated Lower Jaw + Solid Stencil Caps (mandible, lower gum, and all lower teeth!)
         if (groupName === 'lower_jaw') {
           if (part === 'lower-gum') {
             mesh.material = this.materials.gum;
+            lowerJawContainer.add(mesh);
+            this._registerStencilSolid(mesh, 'mucosa', lowerJawContainer);
           } else if (part === 'mandible') {
             mesh.material = this.materials.boneClipped;
-            this._setupMandibleStencilCap(mesh, lowerJawContainer);
+            lowerJawContainer.add(mesh);
+            this._registerStencilSolid(mesh, 'bone', lowerJawContainer);
           } else {
             this._containToothRootInGum(mesh, false);
             mesh.material = this.materials.toothClipped;
+            lowerJawContainer.add(mesh);
+            this._registerStencilSolid(mesh, 'teeth', lowerJawContainer);
           }
-          lowerJawContainer.add(mesh);
           return;
         }
 
@@ -548,20 +585,25 @@ export class VocalTract {
             mesh.material = this.materials.nasalCavity;
             mesh.castShadow = false;
             mesh.renderOrder = 4;
+            this.layers.nasal.add(mesh);
           } else if (part === 'inferior-conchae') {
             this._seatAbovePalate(mesh, 0.376);
             mesh.material = this.materials.nasalTurbinate;
             mesh.renderOrder = 5;
+            this.layers.nasal.add(mesh);
+            this._registerStencilSolid(mesh, 'mucosa', this.layers.nasal);
           } else if (part === 'vomer') {
             mesh.material = this.materials.boneClipped;
+            this.layers.nasal.add(mesh);
+            this._registerStencilSolid(mesh, 'bone', this.layers.nasal);
           } else {
             // Tuck alar/lateral/septal cartilages cleanly inside sculpted outer nose (zero nostril peek!)
             this._tuckNasalCartilage(mesh);
             mesh.material = this.materials.nasalCartilage;
             mesh.castShadow = false;
             mesh.renderOrder = 5;
+            this.layers.nasal.add(mesh);
           }
-          this.layers.nasal.add(mesh);
           return;
         }
 
@@ -573,6 +615,7 @@ export class VocalTract {
             mesh.position.set(0, -0.30, 0.33);
             mesh.material = this.materials.uvula;
             uvPivot.add(mesh);
+            this._registerStencilSolid(mesh, 'mucosa', uvPivot);
             this.layers.pharynx.add(uvPivot);
             this.uvulaPivot = uvPivot;
           } else if (part === 'superior-constrictor' || part === 'levator-veli-palatini') {
@@ -597,12 +640,14 @@ export class VocalTract {
           if (part === 'hyoid-bone') {
             mesh.material = this.materials.boneClipped;
             this.layers.pharynx.add(mesh);
+            this._registerStencilSolid(mesh, 'bone', this.layers.pharynx);
           } else if (part === 'epiglottis') {
             const epiPivot = new THREE.Group();
             epiPivot.position.set(0, -0.66, -0.18);
             mesh.position.set(0, 0.66, 0.18);
             mesh.material = this.materials.epiglottis;
             epiPivot.add(mesh);
+            this._registerStencilSolid(mesh, 'mucosa', epiPivot);
             this.layers.pharynx.add(epiPivot);
             this.epiglottisPivot = epiPivot;
           } else if (part === 'vocal-ligaments' || part === 'vocalis') {
@@ -618,6 +663,7 @@ export class VocalTract {
           } else if (part === 'trachea') {
             mesh.material = this.materials.trachea;
             this.layers.pharynx.add(mesh);
+            this._registerStencilSolid(mesh, 'cartilage', this.layers.pharynx);
           } else {
             mesh.material = this.materials.larynxCartilage;
             mesh.castShadow = false;
@@ -681,45 +727,45 @@ export class VocalTract {
         const tB = (iz + 1) * ringCount + ix;
         const tC = (iz + 1) * ringCount + (ix + 1);
         const tD = iz * ringCount + (ix + 1);
-        // Top oral mucosal surface (normal +Y)
-        indices.push(tA, tB, tD, tB, tC, tD);
+        // Top oral mucosal surface (outward normal +Y)
+        indices.push(tA, tD, tB, tB, tD, tC);
 
-        // Bottom mylohyoid surface (normal -Y)
+        // Bottom mylohyoid surface (outward normal -Y)
         const bA = tA + off;
         const bB = tB + off;
         const bC = tC + off;
         const bD = tD + off;
-        indices.push(bA, bD, bB, bB, bD, bC);
+        indices.push(bA, bB, bD, bB, bC, bD);
       }
 
-      // Close left (-X) & right (+X) lateral edges
+      // Close left (-X outward) & right (+X outward) lateral edges
       const lT0 = iz * ringCount;
       const lT1 = (iz + 1) * ringCount;
       const lB0 = lT0 + off;
       const lB1 = lT1 + off;
-      indices.push(lT0, lB0, lT1, lT1, lB0, lB1);
+      indices.push(lT0, lT1, lB0, lT1, lB1, lB0);
 
       const rT0 = iz * ringCount + SEG_X;
       const rT1 = (iz + 1) * ringCount + SEG_X;
       const rB0 = rT0 + off;
       const rB1 = rT1 + off;
-      indices.push(rT0, rT1, rB0, rT1, rB1, rB0);
+      indices.push(rT0, rB0, rT1, rT1, rB0, rB1);
     }
 
-    // Close anterior (iz = 0) & posterior (iz = SEG_Z) edges
+    // Close anterior (+Z outward, iz = 0) & posterior (-Z outward, iz = SEG_Z) edges
     for (let ix = 0; ix < SEG_X; ix++) {
       const fT0 = ix;
       const fT1 = ix + 1;
       const fB0 = fT0 + off;
       const fB1 = fT1 + off;
-      indices.push(fT0, fT1, fB0, fT1, fB1, fB0);
+      indices.push(fT0, fB0, fT1, fT1, fB0, fB1);
 
       const pBase = SEG_Z * ringCount;
       const pT0 = pBase + ix;
       const pT1 = pBase + ix + 1;
       const pB0 = pT0 + off;
       const pB1 = pT1 + off;
-      indices.push(pT0, pB0, pT1, pT1, pB0, pB1);
+      indices.push(pT0, pT1, pB0, pT1, pB1, pB0);
     }
 
     const geo = new THREE.BufferGeometry();
@@ -750,6 +796,7 @@ export class VocalTract {
     floorMesh.name = 'floor_of_mouth';
     floorMesh.receiveShadow = true;
     lowerJawContainer.add(floorMesh);
+    this._registerStencilSolid(floorMesh, 'mucosa', lowerJawContainer);
   }
 
   /**
@@ -927,27 +974,31 @@ export class VocalTract {
     this.sagittalClipPlane.set(n, internalConst);
 
     const showCap = enabled && internalConst < 1.15;
-    if (this.mandibleCapPlane) {
-      this.mandibleCapPlane.visible = showCap;
+    const capNormal = n.clone().negate();
+    const capQuat = new THREE.Quaternion().setFromUnitVectors(
+      new THREE.Vector3(0, 0, 1),
+      capNormal
+    );
+    const refWorld = new THREE.Vector3(0, headOffsetY - 0.02, 0.14);
+    const baseCoplanar = new THREE.Vector3();
+    if (showCap) {
+      this.sagittalClipPlane.projectPoint(refWorld, baseCoplanar);
+    }
+
+    for (let i = 0; i < this.stencilCapPlanes.length; i++) {
+      const { mesh, offset } = this.stencilCapPlanes[i];
+      mesh.visible = showCap;
       if (showCap) {
-        const capNormal = n.clone().negate();
-        this.mandibleCapPlane.quaternion.setFromUnitVectors(
-          new THREE.Vector3(0, 0, 1),
-          capNormal
-        );
-        const refWorld = new THREE.Vector3(0, headOffsetY - 0.06, 0.12);
-        const coplanarWorld = new THREE.Vector3();
-        this.sagittalClipPlane.projectPoint(refWorld, coplanarWorld);
-        coplanarWorld.addScaledVector(n, 0.001);
-        this.mandibleCapPlane.position.set(
-          coplanarWorld.x,
-          coplanarWorld.y - headOffsetY,
-          coplanarWorld.z
+        mesh.quaternion.copy(capQuat);
+        mesh.position.set(
+          baseCoplanar.x + n.x * offset,
+          baseCoplanar.y + n.y * offset - headOffsetY,
+          baseCoplanar.z + n.z * offset
         );
       }
     }
-    if (this.mandibleStencilGroup) {
-      this.mandibleStencilGroup.visible = showCap;
+    for (let i = 0; i < this.stencilGroups.length; i++) {
+      this.stencilGroups[i].visible = showCap;
     }
   }
 

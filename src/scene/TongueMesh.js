@@ -125,8 +125,8 @@ export class TongueMesh {
 
     const backMesh = new THREE.Mesh(this.geometry, backMat);
     const frontMesh = new THREE.Mesh(this.geometry, frontMat);
-    backMesh.renderOrder = 3;
-    frontMesh.renderOrder = 3;
+    backMesh.renderOrder = 9;
+    frontMesh.renderOrder = 9;
     this.stencilGroup.add(backMesh, frontMesh);
     this.stencilGroup.visible = false;
     this.group.add(this.stencilGroup);
@@ -144,7 +144,7 @@ export class TongueMesh {
       side: THREE.DoubleSide,
     });
     this.capPlane = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 1.5), capMat);
-    this.capPlane.renderOrder = 4;
+    this.capPlane.renderOrder = 10;
     this.capPlane.visible = false;
     this.group.add(this.capPlane);
   }
