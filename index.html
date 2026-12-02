@@ -78,6 +78,25 @@
     <!-- Monochrome Toast Notification -->
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
+    <!-- Ultra-Minimal Demo Mode Floating Controls (only visible when body.demo-mode is active) -->
+    <div class="demo-hud" id="demo-hud" aria-label="Mode Demo 3D">
+      <div class="demo-letter-pill">
+        <span class="demo-ar" id="demo-char">ت</span>
+        <span class="demo-name" id="demo-phonetic">Ta</span>
+        <button id="btn-demo-play" class="demo-play-btn" title="Putar pelafalan (Spasi)" aria-label="Dengarkan">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+            <path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>
+          </svg>
+        </button>
+      </div>
+      <div class="demo-top-actions">
+        <button id="btn-demo-view" class="demo-pill-btn" title="Ganti X-Ray / Kulit (1/2)">Kulit</button>
+        <button id="btn-demo-slice" class="demo-pill-btn" title="Ganti Belah Samping / Depan (S/D)">Depan</button>
+        <button id="btn-demo-show-ui" class="demo-pill-btn" title="Tampilkan kembali seluruh UI (H)">Tampilkan UI</button>
+      </div>
+    </div>
+
     <!-- Top-Left Brand Header & Friendly Category Filter Bar -->
     <header class="top-bar">
       <div class="brand-card">

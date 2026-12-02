@@ -215,6 +215,14 @@ const btnFocus3D = document.getElementById('btn-focus-3d');
 const btnShare = document.getElementById('btn-share');
 const btnResetProgress = document.getElementById('btn-reset-progress');
 
+// Ultra-Minimal Demo Mode Controls
+const elDemoChar = document.getElementById('demo-char');
+const elDemoPhonetic = document.getElementById('demo-phonetic');
+const btnDemoPlay = document.getElementById('btn-demo-play');
+const btnDemoView = document.getElementById('btn-demo-view');
+const btnDemoSlice = document.getElementById('btn-demo-slice');
+const btnDemoShowUI = document.getElementById('btn-demo-show-ui');
+
 // Studio Quick-Bar
 const qbtnFocus = document.getElementById('qbtn-focus');
 const qbtnSlice = document.getElementById('qbtn-slice');
@@ -945,6 +953,8 @@ function selectLetter(letter, { playAudio = false, updateUrl = true, keepMorph =
   elMobileChar.textContent = letter.char;
   elMobilePhonetic.textContent = letter.phonetic;
   elMobileMakhraj.textContent = `${cat.friendlyName} · ${cat.name}`;
+  if (elDemoChar) elDemoChar.textContent = letter.char;
+  if (elDemoPhonetic) elDemoPhonetic.textContent = letter.phonetic.split(' ')[0];
 
   // Interactive plain-language Sifatul Huruf chips
   elSifat.innerHTML = '';
@@ -1291,9 +1301,62 @@ btnSlowMo.addEventListener('click', () => {
   showToast(state.slowMotion ? 'Mode lambat 0.5x aktif' : 'Kecepatan kembali normal');
 });
 
+function setDemoMode(enabled, { recenter = true } = {}) {
+  state.demoMode = Boolean(enabled);
+  document.body.classList.toggle('demo-mode', state.demoMode);
+  document.body.classList.remove('focus-3d');
+
+  // Keep 3D stage ultra-clean in Demo Mode (hide organ pins temporarily; user can toggle with L)
+  anatomicalLabels.setVisible(state.demoMode ? false : chkLabels.checked);
+
+  if (btnDemoView) {
+    btnDemoView.textContent = state.viewMode === 'solid-cut' ? 'X-Ray' : 'Kulit';
+    btnDemoView.classList.toggle('active', state.viewMode === 'solid-cut');
+  }
+  if (btnDemoSlice) {
+    btnDemoSlice.textContent = state.sliceAxis === 'coronal' ? 'Samping' : 'Depan';
+    btnDemoSlice.classList.toggle('active', state.sliceAxis === 'coronal');
+  }
+
+  if (recenter) {
+    if (state.demoMode) {
+      sceneManager.controls.target.set(0.0, 0.06, 0.14);
+      sceneManager.camera.position.set(4.35, 0.22, 0.85);
+    } else {
+      setActiveCamPreset('side');
+    }
+  }
+}
+
 btnFocus3D.addEventListener('click', () => {
-  document.body.classList.toggle('focus-3d');
+  setDemoMode(!state.demoMode, { recenter: true });
 });
+
+if (btnDemoShowUI) {
+  btnDemoShowUI.addEventListener('click', () => setDemoMode(false, { recenter: true }));
+}
+if (btnDemoPlay) {
+  btnDemoPlay.addEventListener('click', () => triggerPronounce());
+}
+if (btnDemoView) {
+  btnDemoView.addEventListener('click', () => {
+    const next = state.viewMode === 'solid-cut' ? 'xray-cut' : 'solid-cut';
+    applyViewMode(next, true);
+    btnDemoView.textContent = next === 'solid-cut' ? 'X-Ray' : 'Kulit';
+    btnDemoView.classList.toggle('active', next === 'solid-cut');
+  });
+}
+if (btnDemoSlice) {
+  btnDemoSlice.addEventListener('click', () => {
+    const next = state.sliceAxis === 'coronal' ? 'sagittal' : 'coronal';
+    setSliceAxis(next, { focusCam: true, persist: true });
+    if (next === 'sagittal' && state.demoMode) {
+      sceneManager.controls.target.set(0.0, 0.06, 0.14);
+    }
+    btnDemoSlice.textContent = next === 'coronal' ? 'Samping' : 'Depan';
+    btnDemoSlice.classList.toggle('active', next === 'coronal');
+  });
+}
 
 btnShare.addEventListener('click', async () => {
   const url = new URL(window.location.href);
@@ -1495,7 +1558,26 @@ window.addEventListener('keydown', (e) => {
   } else if (e.key === 't' || e.key === 'T') {
     const next = state.theme === 'light' ? 'dark' : 'light';
     applyTheme(next, true);
+  } else if (e.key === 'h' || e.key === 'H') {
+    setDemoMode(!state.demoMode, { recenter: true });
+  } else if (e.key === 'l' || e.key === 'L') {
+    const nextVis = !anatomicalLabels.visible;
+    anatomicalLabels.setVisible(nextVis);
+  } else if (e.key === '1') {
+    applyViewMode('xray-cut', true);
+    if (btnDemoView) { btnDemoView.textContent = 'Kulit'; btnDemoView.classList.remove('active'); }
+  } else if (e.key === '2') {
+    applyViewMode('solid-cut', true);
+    if (btnDemoView) { btnDemoView.textContent = 'X-Ray'; btnDemoView.classList.add('active'); }
+  } else if (e.key === '3') {
+    applyViewMode('xray-full', true);
+  } else if (e.key === '4') {
+    applyViewMode('hidden', true);
   } else if (e.key === 'Escape') {
+    if (state.demoMode) {
+      setDemoMode(false, { recenter: true });
+      return;
+    }
     stopPracticeLoop();
     stopCompareMorph();
     if (voiceRecorder.isRecording) voiceRecorder.stop();
@@ -1552,6 +1634,8 @@ restoreSavedPreferences();
 updateProgressUI();
 updateQuizStatsUI();
 selectLetter(state.activeLetter, { playAudio: false, updateUrl: Boolean(initialHurufParam) });
+// Start in Ultra-Minimal Demo Mode for clean per-letter 3D model presentation (1-click "Tampilkan UI" or press H to restore full UI!)
+setDemoMode(true, { recenter: true });
 
 const clock = new THREE.Clock();
 
