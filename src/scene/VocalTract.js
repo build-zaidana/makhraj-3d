@@ -163,7 +163,8 @@ export class VocalTract {
         roughness: 0.32,
         clearcoat: 0.70,
         clearcoatRoughness: 0.22,
-        side: THREE.FrontSide,
+        clippingPlanes: [this.sagittalClipPlane],
+        side: THREE.DoubleSide,
       }),
       { color: '#c42b44', intensity: 0.45, power: 2.2, wrap: 0.45 }
     );
@@ -246,7 +247,8 @@ export class VocalTract {
         emissiveIntensity: 0.04,
         roughness: 0.34,
         clearcoat: 0.56,
-        side: THREE.FrontSide,
+        clippingPlanes: [this.sagittalClipPlane],
+        side: THREE.DoubleSide,
       }),
       { color: '#c4324c', intensity: 0.42, power: 2.3, wrap: 0.45 }
     );
@@ -256,7 +258,8 @@ export class VocalTract {
       emissive: new THREE.Color('#ffffff'),
       emissiveIntensity: 0.14,
       roughness: 0.26,
-      side: THREE.FrontSide,
+      clippingPlanes: [this.sagittalClipPlane],
+      side: THREE.DoubleSide,
     });
 
     this.materials = {
