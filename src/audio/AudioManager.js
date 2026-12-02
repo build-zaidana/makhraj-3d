@@ -85,7 +85,7 @@ export class AudioManager {
     const seq = this._playSeq;
 
     const ctx = this._ensureContext();
-    const url = `./audio/${letter.audioFile}`;
+    const url = `./audio/${letter.audioFile}?v=4`;
 
     if (ctx) {
       try {
