@@ -123,7 +123,7 @@ const state = {
   loopPractice: false,
   compareMorphActive: false,
   viewMode: savedPrefs.viewMode,
-  sliceAxis: savedPrefs.sliceAxis || 'sagittal',
+  sliceAxis: savedPrefs.sliceAxis === 'coronal' ? 'coronal' : 'sagittal',
   sliceFlip: Boolean(savedPrefs.sliceFlip),
   clipX: savedPrefs.clipX,
   opacity: savedPrefs.opacity,
@@ -785,19 +785,6 @@ const SLICE_AXES = {
         : { normal: new THREE.Vector3(0, 0, -1), constant: val },
     camPreset: (flip) => (flip ? 'back' : 'front'),
   },
-  axial: {
-    label: 'Posisi Belahan Atas',
-    shortName: 'Belah Atas',
-    min: -0.75,
-    max: 2.35,
-    defaultVal: 0.32,
-    wholeThreshold: 2.05,
-    getPlane: (val, flip) =>
-      flip
-        ? { normal: new THREE.Vector3(0, 1, 0), constant: val - 0.36 }
-        : { normal: new THREE.Vector3(0, -1, 0), constant: val },
-    camPreset: (flip) => (flip ? 'bottom' : 'top'),
-  },
 };
 
 function syncSliceAxisButtonsUI() {
@@ -810,7 +797,6 @@ function syncSliceAxisButtonsUI() {
     const flipLabels = {
       sagittal: state.sliceFlip ? 'Sisi Kiri' : 'Balik Sisi',
       coronal: state.sliceFlip ? 'Dari Belakang' : 'Balik Sisi',
-      axial: state.sliceFlip ? 'Dari Bawah' : 'Balik Sisi',
     };
     btnFlipSlice.textContent = flipLabels[state.sliceAxis] || 'Balik Sisi';
   }
