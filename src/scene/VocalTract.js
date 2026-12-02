@@ -490,6 +490,7 @@ export class VocalTract {
       const lowerJawContainer = new THREE.Group();
       lowerJawContainer.position.set(0, -0.65, 0.38);
       this.jawPivot.add(lowerJawContainer);
+      this._buildFloorOfMouth(lowerJawContainer);
 
       meshes.forEach((mesh) => {
         const rawName = mesh.name || '';
@@ -511,6 +512,8 @@ export class VocalTract {
             this._normalizeUpperDentalArch(mesh);
             mesh.material = this.materials.gum;
           } else if (part.includes('palatine')) {
+            // Keep bony palatine plate strictly ABOVE the pink hard palate mucosa (zero bone poking into mouth!)
+            this._seatAbovePalate(mesh, 0.368);
             mesh.material = this.materials.boneClipped;
           } else {
             this._normalizeUpperDentalArch(mesh);
@@ -543,6 +546,7 @@ export class VocalTract {
             mesh.castShadow = false;
             mesh.renderOrder = 4;
           } else if (part === 'inferior-conchae') {
+            this._seatAbovePalate(mesh, 0.376);
             mesh.material = this.materials.nasalTurbinate;
             mesh.renderOrder = 5;
           } else if (part === 'vomer') {
@@ -620,6 +624,157 @@ export class VocalTract {
         }
       });
     });
+  }
+
+  /**
+   * Builds a clean, anatomical, closed 3D Floor of Mouth (Mylohyoid + Sublingual Mucosa)
+   * anchored directly inside the articulating mandible's inner lingual horseshoe so it moves
+   * 1:1 with the lower jaw, sits smoothly beneath the tongue, and NEVER pokes through lower gums!
+   */
+  _buildFloorOfMouth(lowerJawContainer) {
+    const SEG_Z = 14;
+    const SEG_X = 12;
+    const ringCount = (SEG_X + 1) * 2; // top mucosal surface + bottom mylohyoid surface
+    const vertCount = (SEG_Z + 1) * ringCount;
+    const positions = new Float32Array(vertCount * 3);
+    const indices = [];
+
+    for (let iz = 0; iz <= SEG_Z; iz++) {
+      const tz = iz / SEG_Z; // 0 = anterior inner chin (Z=0.49), 1 = posterior mandible floor (Z=-0.04)
+      const z = THREE.MathUtils.lerp(0.49, -0.04, tz);
+      // Fitted strictly inside the measured MRI inner lingual mandible & lower-gum contour
+      const halfSpan = 0.032 + 0.325 * Math.pow(tz, 0.74);
+
+      // Smooth concave floor sling: higher at inner gum rims, gently cupped under the tongue midline
+      const rimY = THREE.MathUtils.lerp(-0.148, -0.178, tz);
+      const midDrop = THREE.MathUtils.lerp(0.052, 0.088, tz);
+      const thickness = 0.038 * (0.65 + 0.35 * Math.sin(tz * Math.PI));
+
+      for (let ix = 0; ix <= SEG_X; ix++) {
+        const tx = ix / SEG_X; // 0 (-X) .. 1 (+X)
+        const s = tx * 2.0 - 1.0; // -1 .. +1
+        const x = s * halfSpan;
+        const centerFactor = 1.0 - s * s; // 1 at midline, 0 at inner gum edges
+
+        const yTop = rimY - midDrop * centerFactor;
+        const yBot = yTop - thickness * (0.55 + 0.45 * centerFactor);
+
+        const topIdx = (iz * ringCount + ix) * 3;
+        positions[topIdx] = x;
+        positions[topIdx + 1] = yTop;
+        positions[topIdx + 2] = z;
+
+        const botIdx = (iz * ringCount + (SEG_X + 1 + ix)) * 3;
+        positions[botIdx] = x * 0.96;
+        positions[botIdx + 1] = yBot;
+        positions[botIdx + 2] = z;
+      }
+    }
+
+    const off = SEG_X + 1;
+    for (let iz = 0; iz < SEG_Z; iz++) {
+      for (let ix = 0; ix < SEG_X; ix++) {
+        const tA = iz * ringCount + ix;
+        const tB = (iz + 1) * ringCount + ix;
+        const tC = (iz + 1) * ringCount + (ix + 1);
+        const tD = iz * ringCount + (ix + 1);
+        // Top oral mucosal surface (normal +Y)
+        indices.push(tA, tB, tD, tB, tC, tD);
+
+        // Bottom mylohyoid surface (normal -Y)
+        const bA = tA + off;
+        const bB = tB + off;
+        const bC = tC + off;
+        const bD = tD + off;
+        indices.push(bA, bD, bB, bB, bD, bC);
+      }
+
+      // Close left (-X) & right (+X) lateral edges
+      const lT0 = iz * ringCount;
+      const lT1 = (iz + 1) * ringCount;
+      const lB0 = lT0 + off;
+      const lB1 = lT1 + off;
+      indices.push(lT0, lB0, lT1, lT1, lB0, lB1);
+
+      const rT0 = iz * ringCount + SEG_X;
+      const rT1 = (iz + 1) * ringCount + SEG_X;
+      const rB0 = rT0 + off;
+      const rB1 = rT1 + off;
+      indices.push(rT0, rT1, rB0, rT1, rB1, rB0);
+    }
+
+    // Close anterior (iz = 0) & posterior (iz = SEG_Z) edges
+    for (let ix = 0; ix < SEG_X; ix++) {
+      const fT0 = ix;
+      const fT1 = ix + 1;
+      const fB0 = fT0 + off;
+      const fB1 = fT1 + off;
+      indices.push(fT0, fT1, fB0, fT1, fB1, fB0);
+
+      const pBase = SEG_Z * ringCount;
+      const pT0 = pBase + ix;
+      const pT1 = pBase + ix + 1;
+      const pB0 = pT0 + off;
+      const pB1 = pT1 + off;
+      indices.push(pT0, pB0, pT1, pT1, pB0, pB1);
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geo.setIndex(indices);
+    geo.computeVertexNormals();
+
+    const floorMat = applySolidCutInterior(
+      applySubsurfaceScattering(
+        new THREE.MeshPhysicalMaterial({
+          color: '#d47c8e',
+          roughness: 0.42,
+          metalness: 0.0,
+          clearcoat: 0.45,
+          clearcoatRoughness: 0.30,
+          sheen: 0.28,
+          sheenColor: new THREE.Color('#ffe0e8'),
+          clippingPlanes: [this.sagittalClipPlane],
+          clipShadows: true,
+          side: THREE.DoubleSide,
+        }),
+        { color: '#b52b44', intensity: 0.34, power: 2.4, wrap: 0.42 }
+      ),
+      { tint: '#a44b5e', mixFactor: 0.50, darken: 0.74 }
+    );
+
+    const floorMesh = new THREE.Mesh(geo, floorMat);
+    floorMesh.name = 'floor_of_mouth';
+    floorMesh.receiveShadow = true;
+    lowerJawContainer.add(floorMesh);
+  }
+
+  /**
+   * Ensures cranial-side bony/nasal structures (palatine bones, inferior conchae) sit strictly
+   * ABOVE the pink hard palate mucosa roof so zero bone or turbinate pokes down into the mouth!
+   */
+  _seatAbovePalate(mesh, minFloorY = 0.368) {
+    const geo = mesh.geometry;
+    const posAttr = geo?.attributes?.position;
+    if (!posAttr) return;
+
+    const count = posAttr.count;
+    for (let i = 0; i < count; i++) {
+      const x = posAttr.getX(i);
+      const y = posAttr.getY(i);
+      const z = posAttr.getZ(i);
+      // Palate top arches gently downward at lateral sides (|x| up to 0.32)
+      const lateralDrop = Math.min(0.055, x * x * 0.52);
+      const safeMinY = minFloorY - lateralDrop;
+      if (y < safeMinY) {
+        posAttr.setY(i, safeMinY);
+      }
+    }
+
+    posAttr.needsUpdate = true;
+    geo.computeVertexNormals();
+    geo.computeBoundingBox();
+    geo.computeBoundingSphere();
   }
 
   /**
