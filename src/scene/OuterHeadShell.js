@@ -111,12 +111,8 @@ export class OuterHeadShell {
     this.glbContainer = null;
     this.faceMesh = null;
     this.lipMesh = null;
-    this.lipCapGroup = new THREE.Group();
-    this.group.add(this.lipCapGroup);
-    this.upperCapMesh = null;
-    this.lowerCapMesh = null;
-    this._lipCapData = null;
-    this._lastCapSig = null;
+    this.lipStencilGroup = null;
+    this.lipCapPlane = null;
 
     this.morphDict = {};
     this.hasIntegratedLips = false;
@@ -477,7 +473,19 @@ export class OuterHeadShell {
         newPos[i2 + 2] = tmp.z;
       }
 
-      // Bridge Ring0 -> Inner1 -> Inner2 -> outerRing cleanly around all 36 stations
+      // Collect directed half-edges from outer lip triangles (Rings 0..3) so our inner closing strip
+      // has 100% consistent outward manifold winding (essential for leak-free GPU WebGL2 Stencil Cap!)
+      const outerHalfEdges = new Set();
+      for (let t = 0; t < lipIndices.length; t += 3) {
+        const a = lipIndices[t];
+        const b = lipIndices[t + 1];
+        const c = lipIndices[t + 2];
+        outerHalfEdges.add(`${a}_${b}`);
+        outerHalfEdges.add(`${b}_${c}`);
+        outerHalfEdges.add(`${c}_${a}`);
+      }
+
+      // Bridge Ring0 -> Inner1 -> Inner2 -> outerRing with guaranteed consistent outward orientation
       for (let k = 0; k < N; k++) {
         const kn = (k + 1) % N;
         const r0a = ring0[k];
@@ -489,9 +497,15 @@ export class OuterHeadShell {
         const rOa = outerRing[k];
         const rOb = outerRing[kn];
 
-        lipIndices.push(r0a, i1a, r0b, r0b, i1a, i1b);
-        lipIndices.push(i1a, i2a, i1b, i1b, i2a, i2b);
-        lipIndices.push(i2a, rOa, i2b, i2b, rOa, rOb);
+        if (outerHalfEdges.has(`${r0a}_${r0b}`)) {
+          lipIndices.push(r0b, r0a, i1a, r0b, i1a, i1b);
+          lipIndices.push(i1b, i1a, i2a, i1b, i2a, i2b);
+          lipIndices.push(i2b, i2a, rOa, i2b, rOa, rOb);
+        } else {
+          lipIndices.push(r0a, r0b, i1b, r0a, i1b, i1a);
+          lipIndices.push(i1a, i1b, i2b, i1a, i2b, i2a);
+          lipIndices.push(i2a, i2b, rOb, i2a, rOb, rOa);
+        }
       }
     }
 
@@ -555,256 +569,97 @@ export class OuterHeadShell {
     this.lipMesh.renderOrder = 4;
     mesh.parent.add(this.lipMesh);
 
-    // 6. Prepare fast sagittal cross-section cap slicer (ONLY tracks the ~216 active lip vertices!)
-    const usedVertSet = new Set(lipIndices);
-    const activeVerts = [...usedVertSet];
-    const vertToLocalIdx = new Map();
-    activeVerts.forEach((v, idx) => vertToLocalIdx.set(v, idx));
+    // 6. GPU WebGL2 Stencil-Buffer Solid Cross-Section Cap (handles ANY slice angle: Samping & Depan,
+    //    concave mouth arches, split corners, and all 52 GPU ARKit morphs at 0 CPU cost!)
+    this._setupLipStencilCap(lipGeo, mesh);
+    this.hasIntegratedLips = true;
+    this._updateLipCutCaps();
+  }
 
-    const compactTris = new Uint16Array(lipIndices.length);
-    for (let i = 0; i < lipIndices.length; i++) {
-      compactTris[i] = vertToLocalIdx.get(lipIndices[i]);
-    }
+  _setupLipStencilCap(lipGeo, refMesh) {
+    const baseStencilMat = {
+      depthWrite: false,
+      depthTest: false,
+      colorWrite: false,
+      stencilWrite: true,
+      stencilFunc: THREE.AlwaysStencilFunc,
+      clippingPlanes: [this.lipClipPlane],
+    };
 
-    // Store base positions & morph deltas in headGroup space for ONLY the active lip vertices (~216v!)
-    const linearToHead = localToHead.clone().setPosition(0, 0, 0);
-    const activeCount = activeVerts.length;
-    const baseHeadPos = new Float32Array(activeCount * 3);
-    const tmpV = new THREE.Vector3();
-    for (let i = 0; i < activeCount; i++) {
-      const v = activeVerts[i];
-      tmpV.set(newPos[v * 3], newPos[v * 3 + 1], newPos[v * 3 + 2]).applyMatrix4(localToHead);
-      baseHeadPos[i * 3] = tmpV.x;
-      baseHeadPos[i * 3 + 1] = tmpV.y;
-      baseHeadPos[i * 3 + 2] = tmpV.z;
-    }
-
-    const activeMorphHeadDeltas = lipMorphPositions.map((attr) => {
-      const arr = new Float32Array(activeCount * 3);
-      for (let i = 0; i < activeCount; i++) {
-        const v = activeVerts[i];
-        tmpV.set(attr.getX(v), attr.getY(v), attr.getZ(v)).applyMatrix4(linearToHead);
-        arr[i * 3] = tmpV.x;
-        arr[i * 3 + 1] = tmpV.y;
-        arr[i * 3 + 2] = tmpV.z;
-      }
-      return arr;
+    const backMat = new THREE.MeshBasicMaterial({
+      ...baseStencilMat,
+      side: THREE.BackSide,
+      stencilFail: THREE.IncrementWrapStencilOp,
+      stencilZFail: THREE.IncrementWrapStencilOp,
+      stencilZPass: THREE.IncrementWrapStencilOp,
+    });
+    const frontMat = new THREE.MeshBasicMaterial({
+      ...baseStencilMat,
+      side: THREE.FrontSide,
+      stencilFail: THREE.DecrementWrapStencilOp,
+      stencilZFail: THREE.DecrementWrapStencilOp,
+      stencilZPass: THREE.DecrementWrapStencilOp,
     });
 
-    // Classify each lip triangle cleanly as upper vs lower using its rest-pose centroid Y
-    // (rest slit is at Y = -0.0045; triangles with Ring3 > 0 are upper, < 0 are lower)
-    const triIsUpper = new Uint8Array(compactTris.length / 3);
-    for (let t = 0; t < compactTris.length; t += 3) {
-      const a = compactTris[t];
-      const b = compactTris[t + 1];
-      const c = compactTris[t + 2];
-      const avgY = (baseHeadPos[a * 3 + 1] + baseHeadPos[b * 3 + 1] + baseHeadPos[c * 3 + 1]) / 3;
-      triIsUpper[t / 3] = avgY >= -0.0045 ? 1 : 0;
-    }
+    this.lipStencilGroup = new THREE.Group();
+    this.lipStencilGroup.position.copy(refMesh.position);
+    this.lipStencilGroup.quaternion.copy(refMesh.quaternion);
+    this.lipStencilGroup.scale.copy(refMesh.scale);
 
-    this._lipCapData = {
-      activeCount,
-      baseHeadPos,
-      morphedPos: new Float32Array(activeCount * 3),
-      activeMorphHeadDeltas,
-      compactTris,
-      triIsUpper,
-    };
+    [backMat, frontMat].forEach((mat) => {
+      const m = new THREE.Mesh(lipGeo, mat);
+      m.morphTargetDictionary = refMesh.morphTargetDictionary;
+      m.morphTargetInfluences = refMesh.morphTargetInfluences; // Exact shared GPU morph array!
+      m.renderOrder = 11; // Runs cleanly after TongueMesh stencil cap (9->10)!
+      this.lipStencilGroup.add(m);
+    });
+    refMesh.parent.add(this.lipStencilGroup);
 
-    const makeCapMesh = () => {
-      const capGeo = new THREE.BufferGeometry();
-      const maxVerts = 40;
-      capGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(maxVerts * 3), 3));
-      capGeo.setIndex([]);
-      const m = new THREE.Mesh(capGeo, this.lipCapMaterial);
-      m.renderOrder = 5;
-      m.visible = false;
-      this.lipCapGroup.add(m);
-      return m;
-    };
-
-    this.upperCapMesh = makeCapMesh();
-    this.lowerCapMesh = makeCapMesh();
-    this.hasIntegratedLips = true;
-    this._updateLipCutCaps(true);
+    const capMat = new THREE.MeshStandardMaterial({
+      color: '#a84758',
+      roughness: 0.48,
+      metalness: 0.0,
+      stencilWrite: true,
+      stencilRef: 0,
+      stencilFunc: THREE.NotEqualStencilFunc,
+      stencilFail: THREE.ReplaceStencilOp,
+      stencilZFail: THREE.ReplaceStencilOp,
+      stencilZPass: THREE.ReplaceStencilOp,
+      side: THREE.DoubleSide,
+    });
+    this.lipCapPlane = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 1.4), capMat);
+    this.lipCapPlane.renderOrder = 12;
+    this.lipCapPlane.visible = false;
+    this.group.add(this.lipCapPlane);
   }
 
   /**
-   * Computes exact watertight 2D cross-section polygons where ANY active 3D slice plane
-   * (`dot(p, normal) + constant = 0`) intersects the morphed upper and lower 3D lips.
-   * Dirty-checked so it costs 0.000 ms when static and ~0.02 ms on change!
+   * Aligns the GPU WebGL2 Stencil Lip Cap Plane onto the active 3D slice plane (Samping or Depan).
    */
-  _updateLipCutCaps(force = false) {
-    if (!this._lipCapData || !this.faceMesh) return;
+  _updateLipCutCaps() {
+    if (!this.lipCapPlane || !this.lipStencilGroup) return;
 
     const enableClip = this.viewMode === 'xray-cut' || this.viewMode === 'solid-cut';
     const showCaps = !this.useProceduralFallback && this.lipsVisible && enableClip;
 
-    if (!showCaps) {
-      if (this.upperCapMesh) this.upperCapMesh.visible = false;
-      if (this.lowerCapMesh) this.lowerCapMesh.visible = false;
-      this._lastCapSig = 'hidden';
-      return;
-    }
+    this.lipStencilGroup.visible = showCaps;
+    this.lipCapPlane.visible = showCaps;
+    if (!showCaps) return;
 
     const n = this.clipNormal;
-    const inf = this.faceMesh.morphTargetInfluences || [];
-    const activeIndices = [];
-    let sig = `${Math.round(n.x * 100)}:${Math.round(n.y * 100)}:${Math.round(n.z * 100)}:${Math.round(this.clipConstant * 1000)}`;
-    for (let m = 0; m < inf.length; m++) {
-      if (inf[m] > 0.001) {
-        activeIndices.push(m);
-        sig += `|${m}:${Math.round(inf[m] * 500)}`;
-      }
-    }
-    if (!force && sig === this._lastCapSig) return;
-    this._lastCapSig = sig;
-
-    const {
-      activeCount,
-      baseHeadPos,
-      morphedPos,
-      activeMorphHeadDeltas,
-      compactTris,
-      triIsUpper,
-    } = this._lipCapData;
-
-    // Evaluate morphed headGroup-space positions for the ~216 active lip vertices
-    morphedPos.set(baseHeadPos);
-    for (let k = 0; k < activeIndices.length; k++) {
-      const m = activeIndices[k];
-      const w = inf[m];
-      const deltas = activeMorphHeadDeltas[m];
-      if (!deltas) continue;
-      for (let i = 0; i < activeCount * 3; i++) {
-        morphedPos[i] += deltas[i] * w;
-      }
-    }
-
-    // Convert world clip plane constant into headGroup local space (headGroup sits at Y = +0.16)
     const headOffsetY = this.group.matrixWorld.elements[13] || 0.16;
-    const nx = n.x;
-    const ny = n.y;
-    const nz = n.z;
-    const headConst = this.clipConstant + ny * headOffsetY;
+    const capNormal = n.clone().negate().normalize();
+    this.lipCapPlane.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), capNormal);
 
-    const upperPts = [];
-    const lowerPts = [];
-
-    for (let t = 0; t < compactTris.length; t += 3) {
-      const ia = compactTris[t] * 3;
-      const ib = compactTris[t + 1] * 3;
-      const ic = compactTris[t + 2] * 3;
-
-      const da = morphedPos[ia] * nx + morphedPos[ia + 1] * ny + morphedPos[ia + 2] * nz + headConst;
-      const db = morphedPos[ib] * nx + morphedPos[ib + 1] * ny + morphedPos[ib + 2] * nz + headConst;
-      const dc = morphedPos[ic] * nx + morphedPos[ic + 1] * ny + morphedPos[ic + 2] * nz + headConst;
-
-      if ((da > 0 && db > 0 && dc > 0) || (da < 0 && db < 0 && dc < 0)) continue;
-
-      const target = triIsUpper[t / 3] ? upperPts : lowerPts;
-      const pairs = [
-        [ia, da, ib, db],
-        [ib, db, ic, dc],
-        [ic, dc, ia, da],
-      ];
-      for (let p = 0; p < 3; p++) {
-        const [i0, d0, i1, d1] = pairs[p];
-        if ((d0 <= 0 && d1 > 0) || (d1 <= 0 && d0 > 0)) {
-          const frac = -d0 / (d1 - d0);
-          const px = morphedPos[i0] + (morphedPos[i1] - morphedPos[i0]) * frac + nx * 0.0008;
-          const py = morphedPos[i0 + 1] + (morphedPos[i1 + 1] - morphedPos[i0 + 1]) * frac + ny * 0.0008;
-          const pz = morphedPos[i0 + 2] + (morphedPos[i1 + 2] - morphedPos[i0 + 2]) * frac + nz * 0.0008;
-          target.push([px, py, pz]);
-        }
-      }
-    }
-
-    // Build orthonormal tangent frame (uAxis, vAxis) on the active slice plane for exact 2D fan ordering
-    const refUp = Math.abs(ny) < 0.9 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(0, 0, 1);
-    const uAxis = new THREE.Vector3().crossVectors(refUp, n).normalize();
-    const vAxis = new THREE.Vector3().crossVectors(n, uAxis).normalize();
-
-    this._buildCapFan3D(this.upperCapMesh, upperPts, uAxis, vAxis);
-    this._buildCapFan3D(this.lowerCapMesh, lowerPts, uAxis, vAxis);
-  }
-
-  _buildCapFan3D(mesh, rawPts, uAxis, vAxis) {
-    if (!mesh || rawPts.length < 3) {
-      if (mesh) mesh.visible = false;
-      return;
-    }
-
-    const pts = [];
-    for (let i = 0; i < rawPts.length; i++) {
-      const [x, y, z] = rawPts[i];
-      let dup = false;
-      for (let j = 0; j < pts.length; j++) {
-        const dx = pts[j][0] - x;
-        const dy = pts[j][1] - y;
-        const dz = pts[j][2] - z;
-        if (dx * dx + dy * dy + dz * dz < 1e-6) {
-          dup = true;
-          break;
-        }
-      }
-      if (!dup) pts.push([x, y, z]);
-    }
-
-    if (pts.length < 3) {
-      mesh.visible = false;
-      return;
-    }
-
-    let cx = 0;
-    let cy = 0;
-    let cz = 0;
-    for (let i = 0; i < pts.length; i++) {
-      cx += pts[i][0];
-      cy += pts[i][1];
-      cz += pts[i][2];
-    }
-    cx /= pts.length;
-    cy /= pts.length;
-    cz /= pts.length;
-
-    const projAngle = (pt) => {
-      const rx = pt[0] - cx;
-      const ry = pt[1] - cy;
-      const rz = pt[2] - cz;
-      const pu = rx * uAxis.x + ry * uAxis.y + rz * uAxis.z;
-      const pv = rx * vAxis.x + ry * vAxis.y + rz * vAxis.z;
-      return Math.atan2(pv, pu);
-    };
-    pts.sort((a, b) => projAngle(a) - projAngle(b));
-
-    const maxAllowed = 38;
-    const count = Math.min(pts.length, maxAllowed);
-    const geo = mesh.geometry;
-    const attr = geo.attributes.position;
-    const arr = attr.array;
-
-    arr[0] = cx;
-    arr[1] = cy;
-    arr[2] = cz;
-    for (let i = 0; i < count; i++) {
-      const idx = (i + 1) * 3;
-      arr[idx] = pts[i][0];
-      arr[idx + 1] = pts[i][1];
-      arr[idx + 2] = pts[i][2];
-    }
-
-    const indices = [];
-    for (let i = 0; i < count; i++) {
-      const next = (i + 1) % count;
-      indices.push(0, i + 1, next + 1);
-    }
-
-    attr.needsUpdate = true;
-    geo.setIndex(indices);
-    geo.computeVertexNormals();
-    geo.computeBoundingSphere();
-    mesh.visible = true;
+    const refWorld = new THREE.Vector3(0, headOffsetY, 0.78);
+    const coplanarWorld = new THREE.Vector3();
+    this.lipClipPlane.projectPoint(refWorld, coplanarWorld);
+    coplanarWorld.addScaledVector(n, 0.0005);
+    this.lipCapPlane.position.set(
+      coplanarWorld.x,
+      coplanarWorld.y - headOffsetY,
+      coplanarWorld.z
+    );
   }
 
   /**
@@ -946,9 +801,6 @@ export class OuterHeadShell {
     const neutralRest = Math.max(0, 1 - Math.max(lipRound, lipClose, lipLabio));
     setMorph('mouthSmile_L', 0.04 * neutralRest);
     setMorph('mouthSmile_R', 0.04 * neutralRest);
-
-    // Sync watertight sagittal lip cross-section caps (dirty-checked!)
-    this._updateLipCutCaps(false);
   }
 
   update(elapsedTime) {

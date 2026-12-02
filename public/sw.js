@@ -1,4 +1,4 @@
-const CACHE_NAME = 'makhraj-3d-v2';
+const CACHE_NAME = 'makhraj-3d-v3';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
