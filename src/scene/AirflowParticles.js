@@ -34,36 +34,38 @@ const OBSTRUCTION_T = {
 };
 
 const MODE_COLORS_DARK = {
-  open: new THREE.Color('#e5e5e5'),
-  hams: new THREE.Color('#ffffff'),
-  jahr: new THREE.Color('#a3a3a3'),
-  qalqalah: new THREE.Color('#f5f5f5'),
-  safir: new THREE.Color('#ffffff'),
-  throat: new THREE.Color('#d4d4d4'),
-  ghunnah: new THREE.Color('#ffffff'),
+  open: new THREE.Color('#83d6e4'),
+  hams: new THREE.Color('#b0eaf0'),
+  jahr: new THREE.Color('#6ab2cc'),
+  qalqalah: new THREE.Color('#9cdee9'),
+  safir: new THREE.Color('#bcf2f8'),
+  throat: new THREE.Color('#80c7de'),
+  ghunnah: new THREE.Color('#a2e8e1'),
 };
 
+// Give the flow its own hue so particles in front of tissue are still legible as air.
 const MODE_COLORS_LIGHT = {
-  open: new THREE.Color('#404040'),
-  hams: new THREE.Color('#171717'),
-  jahr: new THREE.Color('#525252'),
-  qalqalah: new THREE.Color('#1f1f1f'),
-  safir: new THREE.Color('#141414'),
-  throat: new THREE.Color('#303030'),
-  ghunnah: new THREE.Color('#171717'),
+  open: new THREE.Color('#3094ae'),
+  hams: new THREE.Color('#247b9a'),
+  jahr: new THREE.Color('#3a8ba9'),
+  qalqalah: new THREE.Color('#237998'),
+  safir: new THREE.Color('#1e7497'),
+  throat: new THREE.Color('#2b86a4'),
+  ghunnah: new THREE.Color('#228c8f'),
 };
 
 export class AirflowParticles {
-  constructor(parentGroup) {
+  constructor(parentGroup, clipPlane, palateCeiling) {
     this.group = new THREE.Group();
     parentGroup.add(this.group);
+    this.palateCeiling = palateCeiling;
 
     this.oralCurve = new THREE.CatmullRomCurve3([
       new THREE.Vector3(0, -0.96, -0.27), // t=0.00 Upper trachea
       new THREE.Vector3(0, -0.74, -0.24), // t=0.17 Vocal folds (Aqshal Halq)
       new THREE.Vector3(0, -0.42, -0.20), // t=0.33 Epiglottis (Wasathul Halq)
-      new THREE.Vector3(0, 0.05, -0.24),  // t=0.50 Oropharynx / Uvula (Adnal Halq & Qaf)
-      new THREE.Vector3(0, 0.22, 0.16),   // t=0.66 Mid palate (Jim / Syin / Ya)
+      new THREE.Vector3(0, 0.015, -0.24), // t=0.50 Oropharynx / Uvula (Adnal Halq & Qaf)
+      new THREE.Vector3(0, 0.064, 0.16),  // t=0.66 Oral airway below the palatal vault
       new THREE.Vector3(0, 0.04, 0.68),   // t=0.82 Incisors & Lips
       new THREE.Vector3(0, -0.02, 1.28),  // t=1.00 Outward breath dispersion
     ]);
@@ -109,6 +111,8 @@ export class AirflowParticles {
       vertexShader: airflowParticleVertexShader,
       fragmentShader: airflowParticleFragmentShader,
       transparent: true,
+      clipping: true,
+      clippingPlanes: [clipPlane],
       depthWrite: false,
       blending: THREE.AdditiveBlending,
     });
@@ -230,8 +234,13 @@ export class AirflowParticles {
       }
 
       const swirl = elapsedTime * (pooled ? 2.8 : 1.45) + m.radialAngle + sampleT * 3.8;
-      this.positions[i * 3] = this._tmpPt.x + Math.cos(swirl) * spreadX;
-      this.positions[i * 3 + 1] = this._tmpPt.y + Math.sin(swirl) * spreadY;
+      const x = this._tmpPt.x + Math.cos(swirl) * spreadX;
+      // Fit the oral stream below the rendered mucosa, with enough clearance
+      // for the point sprite's halo. Nasal routing is above the palate.
+      const centerY = useNasal ? this._tmpPt.y : Math.min(this._tmpPt.y,
+        this.palateCeiling(x, this._tmpPt.z) - spreadY - 0.078);
+      this.positions[i * 3] = x;
+      this.positions[i * 3 + 1] = centerY + Math.sin(swirl) * spreadY;
       this.positions[i * 3 + 2] = this._tmpPt.z;
 
       const fadeIn = THREE.MathUtils.smoothstep(m.t, 0.0, 0.14);

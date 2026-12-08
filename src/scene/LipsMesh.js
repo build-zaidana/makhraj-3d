@@ -1,5 +1,7 @@
 import * as THREE from 'three';
-import { applySubsurfaceScattering, applySolidCutInterior } from './TextureGenerator.js';
+import { createLabialMaterial } from './TextureGenerator.js';
+import { moveWithJaw, sampleVestibule, setJawMotion } from './OralGeometry.js';
+import { createLipStencil, updateLipStencil } from './LipStencil.js';
 
 /**
  * LipsMesh — Unified Continuous Sculpted 3D Orbicularis Oris Lip Ring + Solid Sagittal Cut Caps
@@ -8,8 +10,7 @@ import { applySubsurfaceScattering, applySolidCutInterior } from './TextureGener
  * around the mouth aperture (upper lip Cupid's bow -> seamless lateral commissures -> lower lip):
  *  - Teardrop anatomical cross-section (rounded outer vermilion crest, smooth inner mucosal wall
  *    hugging closely in front of the real MRI incisors at Z ≈ 0.785)
- *  - Exact procedural solid cross-section caps right on `sagittalClipPlane` so the sliced lip
- *    reads as dense, solid fleshy tissue from EVERY viewing angle (zero hollow tube ends!)
+ *  - The same stencil cap as the normal head, including cuts on the other axes.
  *  - Calibrated articulation for all 4 Asy-Syafatan letters:
  *      ب / م (lipClose): firm watertight bilabial compression seal
  *      ف (lipLabiodental): lower lip tucks cleanly inward & upward flush onto upper incisor edge
@@ -25,35 +26,19 @@ export class LipsMesh {
     parentGroup.add(this.group);
     this.sagittalClipPlane = sagittalClipPlane;
 
-    this.material = this._createLipMaterial();
-    this.capMaterial = applySubsurfaceScattering(
-      new THREE.MeshPhysicalMaterial({
-        color: new THREE.Color('#9f4353'),
-        roughness: 0.46,
-        metalness: 0.0,
-        clearcoat: 0.32,
-        clearcoatRoughness: 0.36,
-        side: THREE.DoubleSide,
-      }),
-      { color: '#8f1e34', intensity: 0.32, power: 2.5, wrap: 0.4 }
-    );
-
+    const materials = [false, true].map((wet) => createLabialMaterial(sagittalClipPlane, wet));
+    this._restJaw = setJawMotion({}, 0.22);
+    this._gum = new THREE.Vector3();
+    this._lowerLipRest = new THREE.Vector3();
+    this._lp = {};
+    this._cs = new THREE.Vector3();
     this.geometry = this._createRingGeometry();
-    this.mesh = new THREE.Mesh(this.geometry, this.material);
+    this.mesh = new THREE.Mesh(this.geometry, materials);
     this.mesh.castShadow = true;
     this.mesh.receiveShadow = true;
     this.mesh.renderOrder = 3;
     this.group.add(this.mesh);
-
-    // Procedural solid cross-section cap discs right at X = sagittalClipPlane.constant
-    this.upperCapGeo = this._createCapGeometry();
-    this.lowerCapGeo = this._createCapGeometry();
-    this.upperCap = new THREE.Mesh(this.upperCapGeo, this.capMaterial);
-    this.lowerCap = new THREE.Mesh(this.lowerCapGeo, this.capMaterial);
-    [this.upperCap, this.lowerCap].forEach((c) => {
-      c.renderOrder = 4;
-      this.group.add(c);
-    });
+    this.stencil = createLipStencil(this.mesh, this.group, this.sagittalClipPlane);
     this._lastSig = null;
 
     this.updatePose(
@@ -63,30 +48,11 @@ export class LipsMesh {
     );
   }
 
-  _createLipMaterial() {
-    const mat = applySubsurfaceScattering(
-      new THREE.MeshPhysicalMaterial({
-        color: new THREE.Color('#cc727f'),
-        roughness: 0.38,
-        metalness: 0.0,
-        clearcoat: 0.52,
-        clearcoatRoughness: 0.28,
-        sheen: 0.34,
-        sheenRoughness: 0.52,
-        sheenColor: new THREE.Color('#ffdce2'),
-        clippingPlanes: [this.sagittalClipPlane],
-        clipShadows: true,
-        side: THREE.DoubleSide,
-      }),
-      { color: '#b52840', intensity: 0.42, power: 2.3, wrap: 0.45 }
-    );
-    return applySolidCutInterior(mat, { tint: '#9e4050', mixFactor: 0.55, darken: 0.70 });
-  }
-
   _createRingGeometry() {
     const vertCount = (SEG_LOOP + 1) * (SEG_RING + 1);
     const positions = new Float32Array(vertCount * 3);
-    const indices = [];
+    const dry = [];
+    const wet = [];
 
     for (let il = 0; il < SEG_LOOP; il++) {
       for (let ir = 0; ir < SEG_RING; ir++) {
@@ -94,27 +60,18 @@ export class LipsMesh {
         const b = (il + 1) * (SEG_RING + 1) + ir;
         const c = (il + 1) * (SEG_RING + 1) + (ir + 1);
         const d = il * (SEG_RING + 1) + (ir + 1);
-        indices.push(a, b, d);
-        indices.push(b, c, d);
+        const theta = ((ir + 0.5) / SEG_RING) * Math.PI * 2;
+        const indices = Math.cos(theta) < 0 ? wet : dry;
+        indices.push(a, d, b);
+        indices.push(b, d, c);
       }
     }
 
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-    geo.setIndex(indices);
-    return geo;
-  }
-
-  _createCapGeometry() {
-    // Center vertex (0) + SEG_RING perimeter vertices (1..SEG_RING+1)
-    const positions = new Float32Array((SEG_RING + 2) * 3);
-    const indices = [];
-    for (let ir = 0; ir < SEG_RING; ir++) {
-      indices.push(0, ir + 1, ir + 2);
-    }
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-    geo.setIndex(indices);
+    geo.setIndex(dry.concat(wet));
+    geo.addGroup(0, dry.length, 0);
+    geo.addGroup(dry.length, wet.length, 1);
     return geo;
   }
 
@@ -206,14 +163,25 @@ export class LipsMesh {
       radZ = (0.046 * (1.0 + lipRound * 0.18)) * (0.40 + 0.60 * fullness);
     }
 
-    return { x, yCenter, zCenter, radY, radZ, isUpper, fullness };
+    const lp = this._lp;
+    lp.x = x;
+    lp.yCenter = yCenter;
+    lp.zCenter = zCenter;
+    lp.radY = radY;
+    lp.radZ = radZ;
+    lp.isUpper = isUpper;
+    lp.fullness = fullness;
+    lp.cosP = cosP;
+    lp.sinP = sinP;
+    return lp;
   }
 
-  _evalCrossSection(theta, lp, lipClose, lipLabio) {
+  _evalCrossSection(theta, lp, lipClose, lipLabio, gum) {
     const cosT = Math.cos(theta); // +1 outer labial front, -1 inner mucosal side
-    const sinT = Math.sin(theta); // +1 superior, -1 inferior
+    const radial = Math.sin(theta);
+    const sinT = radial * (lp.isUpper ? 1 : -1);
 
-    let dy = sinT * lp.radY;
+    let dy = radial * lp.sinP * lp.radY;
     let dz = cosT * lp.radZ;
 
     // Flatten inner mucosal face slightly so it hugs the incisors cleanly instead of looking cylindrical
@@ -230,50 +198,37 @@ export class LipsMesh {
       if (sinT < -0.15) dz += sinT * 0.018 * lp.fullness; // Smooth mentolabial taper
     }
 
-    return [lp.yCenter + dy, lp.zCenter + dz];
+    // Pull only the vestibular return into the gum. The inner free edge
+    // remains available for the labiodental gesture.
+    const returnWeight = THREE.MathUtils.smoothstep(-cosT, 0.08, 0.97) *
+      THREE.MathUtils.smoothstep(sinT * (lp.isUpper ? 1 : -1), -0.36, 0.42);
+    return this._cs.set(
+      THREE.MathUtils.lerp(lp.x + lp.cosP * radial * lp.radY, gum.x, returnWeight * 0.65),
+      THREE.MathUtils.lerp(lp.yCenter + dy, gum.y, returnWeight),
+      THREE.MathUtils.lerp(lp.zCenter + dz, gum.z, returnWeight),
+    );
   }
 
-  _updateCutCap(capGeo, capMesh, phi, clipX, params) {
-    const lp = this._evalLoopPoint(phi, params);
-    const attr = capGeo.attributes.position;
-    const arr = attr.array;
-
-    arr[0] = clipX;
-    arr[1] = lp.yCenter;
-    arr[2] = lp.zCenter;
-
-    for (let ir = 0; ir <= SEG_RING; ir++) {
-      const theta = (ir / SEG_RING) * Math.PI * 2.0;
-      const [py, pz] = this._evalCrossSection(theta, lp, params.lipClose, params.lipLabio);
-      const idx = (ir + 1) * 3;
-      arr[idx] = clipX;
-      arr[idx + 1] = py;
-      arr[idx + 2] = pz;
-    }
-    attr.needsUpdate = true;
-    capGeo.computeVertexNormals();
-    capMesh.visible = true;
-  }
-
-  updatePose(pose, _time = 0, audioLevel = 0) {
-    const jawOpen = THREE.MathUtils.clamp((pose.jawOpen || 0.22) + audioLevel * 0.08, 0, 1);
+  updatePose(pose, _time = 0, _audioLevel = 0, jaw = this._restJaw) {
+    updateLipStencil(this.stencil, this.group, this.sagittalClipPlane,
+      this.sagittalClipPlane.constant < 1.35);
+    const jawOpen = jaw.angle / 0.23;
     const lipClose = THREE.MathUtils.clamp(pose.lipClose || 0, 0, 1);
     const lipRound = THREE.MathUtils.clamp(pose.lipRound || 0, 0, 1);
     const lipLabio = THREE.MathUtils.clamp(pose.lipLabiodental || 0, 0, 1);
-    const clipX = this.sagittalClipPlane ? this.sagittalClipPlane.constant : 5.0;
 
     // Dirty-check: zero vertex rebuilds or normal recalculations when lips & clip plane are static!
     const q = (v) => Math.round(v * 1500);
-    const sig = `${q(jawOpen)}|${q(lipClose)}|${q(lipRound)}|${q(lipLabio)}|${q(clipX)}`;
+    const sig = `${q(jawOpen)}|${q(lipClose)}|${q(lipRound)}|${q(lipLabio)}`;
     if (sig === this._lastSig) return false;
     this._lastSig = sig;
 
     const breath = 0;
 
     const halfWidth = 0.34 * (1.0 - lipRound * 0.40);
-    const jawAngle = jawOpen * 0.25 * (1.0 - lipClose * 0.85);
-    const jawDropY = -Math.sin(jawAngle) * 1.16;
-    const jawBackZ = -(1.0 - Math.cos(jawAngle)) * 0.70 - Math.sin(jawAngle) * 0.50;
+    const restLip = moveWithJaw(this._lowerLipRest.set(0, -0.056, 0.802), jaw);
+    const jawDropY = restLip.y + 0.056;
+    const jawBackZ = restLip.z - 0.802;
 
     const params = {
       halfWidth,
@@ -291,31 +246,23 @@ export class LipsMesh {
     for (let il = 0; il <= SEG_LOOP; il++) {
       const phi = (il / SEG_LOOP) * Math.PI * 2.0;
       const lp = this._evalLoopPoint(phi, params);
+      const gum = sampleVestibule(this._gum, lp.x * 0.88,
+        THREE.MathUtils.smoothstep(Math.sin(phi), -0.29, 0.29), jaw);
 
       for (let ir = 0; ir <= SEG_RING; ir++) {
         const theta = (ir / SEG_RING) * Math.PI * 2.0;
-        const [py, pz] = this._evalCrossSection(theta, lp, lipClose, lipLabio);
+        const point = this._evalCrossSection(theta, lp, lipClose, lipLabio, gum);
         const idx = (il * (SEG_RING + 1) + ir) * 3;
-        arr[idx] = lp.x;
-        arr[idx + 1] = py;
-        arr[idx + 2] = pz;
+        arr[idx] = point.x;
+        arr[idx + 1] = point.y;
+        arr[idx + 2] = point.z;
       }
     }
 
     attr.needsUpdate = true;
     this.geometry.computeVertexNormals();
 
-    // Render watertight procedural solid cut caps right where sagittalClipPlane slices upper & lower lip!
-    if (Math.abs(clipX) < halfWidth * 0.94) {
-      const ratio = THREE.MathUtils.clamp(clipX / halfWidth, -0.99, 0.99);
-      const phiUpper = Math.acos(ratio);                 // Upper lip intersection in (0, pi)
-      const phiLower = Math.PI * 2.0 - Math.acos(ratio); // Lower lip intersection in (pi, 2pi)
-      this._updateCutCap(this.upperCapGeo, this.upperCap, phiUpper, clipX - 0.001, params);
-      this._updateCutCap(this.lowerCapGeo, this.lowerCap, phiLower, clipX - 0.001, params);
-    } else {
-      this.upperCap.visible = false;
-      this.lowerCap.visible = false;
-    }
+    this.geometry.computeBoundingSphere();
     return true;
   }
 }

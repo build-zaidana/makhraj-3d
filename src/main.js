@@ -94,12 +94,13 @@ const outerHead = new OuterHeadShell(headGroup, sceneManager.renderer, loadingMa
   onReady: () => syncLipsVisibility(),
 });
 const vocalTract = new VocalTract(headGroup, loadingManager);
-const tongue = new TongueMesh(headGroup);
+const tongue = new TongueMesh(headGroup, (x, z) => vocalTract.palateCeiling(x, z));
 // Procedural fallback lips: uses the EXACT same clip plane as outerHead and only shows in "Kepala Simpel" mode!
 const lips = new LipsMesh(headGroup, outerHead.lipClipPlane);
 lips.setVisible(false);
 const highlighter = new MakhrajHighlighter(headGroup);
-const airflow = new AirflowParticles(headGroup);
+const airflow = new AirflowParticles(headGroup, vocalTract.sagittalClipPlane,
+  (x, z) => vocalTract.palateCeiling(x, z));
 const controller = new ArticulationController();
 const audioManager = new AudioManager();
 const voiceRecorder = new VoiceRecorder();
@@ -1650,8 +1651,8 @@ const clock = new THREE.Clock();
 function animate() {
   requestAnimationFrame(animate);
   if (document.hidden) return;
-  const dt = Math.min(clock.getDelta(), 0.05);
-  const elapsed = clock.getElapsedTime();
+  const dt = Math.min(clock.getDelta(), 0.10);
+  const elapsed = clock.elapsedTime;
 
   const audioLevel = audioManager.getAudioLevel();
   const pose = controller.update(dt);
@@ -1662,14 +1663,14 @@ function animate() {
     elMicMeterFill.style.width = `${Math.max(8, Math.round(micLvl * 100))}%`;
   }
 
-  const tongueMoved = tongue.updatePose(pose, elapsed, audioLevel);
-  const lipsMoved = lips.group.visible ? lips.updatePose(pose, elapsed, audioLevel) : false;
-  const tractMoved = vocalTract.updatePose(pose, state.activeLetter, elapsed, audioLevel, releaseFactor);
+  const tractMoved = vocalTract.updatePose(pose, state.activeLetter, elapsed, audioLevel, releaseFactor, dt);
+  const tongueMoved = tongue.updatePose(pose, elapsed, audioLevel, vocalTract.jawMotion, vocalTract.velumOpenState);
+  const lipsMoved = lips.group.visible ? lips.updatePose(pose, elapsed, audioLevel, vocalTract.jawMotion) : false;
   if (tongueMoved || lipsMoved || tractMoved) {
     sceneManager.requestShadowUpdate();
   }
 
-  outerHead.applyPose(pose, audioLevel);
+  outerHead.applyPose(pose, audioLevel, vocalTract.jawMotion, dt);
   outerHead.update(elapsed);
   highlighter.update(dt, elapsed, sceneManager.camera, audioLevel);
   airflow.update(dt, elapsed, controller.getSpeedMultiplier(), audioLevel, releaseFactor);

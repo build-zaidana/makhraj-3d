@@ -6,7 +6,9 @@ import {
   xrayFresnelVertexShader,
   xrayFresnelFragmentShader,
 } from '../shaders/xrayFresnel.glsl.js';
-import { applySubsurfaceScattering, applySolidCutInterior } from './TextureGenerator.js';
+import { applySolidCutInterior, createLabialMaterial } from './TextureGenerator.js';
+import { sampleVestibule, setJawMotion, getJawOpening } from './OralGeometry.js';
+import { createLipStencil, updateLipStencil } from './LipStencil.js';
 
 /**
  * OuterHeadShell:
@@ -74,45 +76,18 @@ export class OuterHeadShell {
       { tint: '#b58468', mixFactor: 0.45, darken: 0.76 }
     );
 
-    // Realistic natural organic vermilion + mucosal 3D lip material (100% seamless with skin!)
-    this.lipMaterial = applySolidCutInterior(
-      applySubsurfaceScattering(
-        new THREE.MeshPhysicalMaterial({
-          color: new THREE.Color('#c87682'),
-          roughness: 0.42,
-          metalness: 0.0,
-          clearcoat: 0.36,
-          clearcoatRoughness: 0.32,
-          sheen: 0.28,
-          sheenRoughness: 0.54,
-          sheenColor: new THREE.Color('#ffe0e6'),
-          clippingPlanes: [this.lipClipPlane],
-          clipShadows: true,
-          side: THREE.DoubleSide,
-        }),
-        { color: '#b52840', intensity: 0.38, power: 2.4, wrap: 0.45 }
-      ),
-      { tint: '#9e4050', mixFactor: 0.55, darken: 0.72 }
-    );
-
-    // Solid fleshy cross-section cap material rendered right on x = clipX
-    this.lipCapMaterial = applySubsurfaceScattering(
-      new THREE.MeshPhysicalMaterial({
-        color: new THREE.Color('#a44656'),
-        roughness: 0.46,
-        metalness: 0.0,
-        clearcoat: 0.30,
-        clearcoatRoughness: 0.36,
-        side: THREE.DoubleSide,
-      }),
-      { color: '#8f1e34', intensity: 0.32, power: 2.5, wrap: 0.4 }
-    );
+    this.lipMaterials = [false, true].map((wet) => createLabialMaterial(this.lipClipPlane, wet));
+    this._restJaw = setJawMotion({}, 0);
+    this._vestibulePoint = new THREE.Vector3();
+    this._vestibuleMidpoint = new THREE.Vector3();
+    this._lastVestibuleAngle = 0;
+    this._vestibuleNormalTime = 1 / 30;
+    this._vestibuleNormalsDirty = false;
 
     this.glbContainer = null;
     this.faceMesh = null;
     this.lipMesh = null;
-    this.lipStencilGroup = null;
-    this.lipCapPlane = null;
+    this.lipStencil = null;
 
     this.morphDict = {};
     this.hasIntegratedLips = false;
@@ -445,32 +420,24 @@ export class OuterHeadShell {
       newPos[i * 3 + 2] = posAttr.getZ(i);
     }
 
+    const dryIndexCount = lipIndices.length;
     const inner1Start = vertCount;
     const inner2Start = vertCount + N;
 
     if (hasInnerWall) {
       const tmp = new THREE.Vector3();
+      const gum = new THREE.Vector3();
+      this.vestibule = {
+        ring0, outerRing, worldPos, inner1Start, inner2Start, headToLocal,
+      };
       for (let k = 0; k < N; k++) {
         const p0 = worldPos[ring0[k]];
         const pOut = worldPos[outerRing[k]];
-        const dirY = pOut.y - p0.y; // +0.143 upper lip, -0.169 lower lip, ~0 at corners
-        const fullness = Math.min(1.0, Math.abs(dirY) / 0.12);
-
-        // Inner1: smooth inner wet mucosal wall hugging cleanly in front of MRI incisors (Z >= 0.80)
-        tmp.set(p0.x, p0.y + dirY * 0.36, p0.z - 0.024 * fullness).applyMatrix4(headToLocal);
-        const i1 = (inner1Start + k) * 3;
-        newPos[i1] = tmp.x;
-        newPos[i1 + 1] = tmp.y;
-        newPos[i1 + 2] = tmp.z;
-
-        // Inner2: rounded posterior lip contour closing strictly behind Ring 4 (zero skin poke-through!)
-        tmp
-          .set(p0.x * 0.45 + pOut.x * 0.55, p0.y + dirY * 0.78, p0.z + 0.018 * fullness)
-          .applyMatrix4(headToLocal);
-        const i2 = (inner2Start + k) * 3;
-        newPos[i2] = tmp.x;
-        newPos[i2 + 1] = tmp.y;
-        newPos[i2 + 2] = tmp.z;
+        const upperWeight = THREE.MathUtils.smoothstep(pOut.y - p0.y, -0.031, 0.031);
+        sampleVestibule(gum, p0.x * 0.92, upperWeight, this._restJaw);
+        tmp.copy(p0).lerp(gum, 0.43).applyMatrix4(headToLocal);
+        tmp.toArray(newPos, (inner1Start + k) * 3);
+        gum.applyMatrix4(headToLocal).toArray(newPos, (inner2Start + k) * 3);
       }
 
       // Collect directed half-edges from outer lip triangles (Rings 0..3) so our inner closing strip
@@ -512,12 +479,13 @@ export class OuterHeadShell {
     const lipGeo = new THREE.BufferGeometry();
     lipGeo.setAttribute('position', new THREE.BufferAttribute(newPos, 3));
     lipGeo.setIndex(lipIndices);
+    lipGeo.addGroup(0, dryIndexCount, 0);
+    if (hasInnerWall) lipGeo.addGroup(dryIndexCount, lipIndices.length - dryIndexCount, 1);
 
-    // Clone all 52 ARKit morphAttributes.position and extend them to Inner1 (Ring0) & Inner2 (50% Ring0 + 50% outerRing)
+    // The wet surface follows the aperture at one end and the dental arch at the other.
     const srcMorphs = geom.morphAttributes.position || [];
     const lipMorphPositions = [];
-    for (let m = 0; m < srcMorphs.length; m++) {
-      const src = srcMorphs[m];
+    for (const src of srcMorphs) {
       const dst = new Float32Array(newVertCount * 3);
       for (let i = 0; i < vertCount; i++) {
         dst[i * 3] = src.getX(i);
@@ -527,23 +495,10 @@ export class OuterHeadShell {
       if (hasInnerWall) {
         for (let k = 0; k < N; k++) {
           const r0 = ring0[k];
-          const rO = outerRing[k];
-          const x0 = src.getX(r0);
-          const y0 = src.getY(r0);
-          const z0 = src.getZ(r0);
-          const xO = src.getX(rO);
-          const yO = src.getY(rO);
-          const zO = src.getZ(rO);
-
           const i1 = (inner1Start + k) * 3;
-          dst[i1] = x0;
-          dst[i1 + 1] = y0;
-          dst[i1 + 2] = z0;
-
-          const i2 = (inner2Start + k) * 3;
-          dst[i2] = (x0 + xO) * 0.5;
-          dst[i2 + 1] = (y0 + yO) * 0.5;
-          dst[i2 + 2] = (z0 + zO) * 0.5;
+          dst[i1] = src.getX(r0) * 0.57;
+          dst[i1 + 1] = src.getY(r0) * 0.57;
+          dst[i1 + 2] = src.getZ(r0) * 0.57;
         }
       }
       const attr = new THREE.BufferAttribute(dst, 3);
@@ -557,7 +512,7 @@ export class OuterHeadShell {
     lipGeo.computeBoundingSphere();
 
     // Create seamless sibling lip mesh sharing the EXACT same local transform & morphTargetInfluences!
-    this.lipMesh = new THREE.Mesh(lipGeo, this.lipMaterial);
+    this.lipMesh = new THREE.Mesh(lipGeo, this.lipMaterials);
     this.lipMesh.name = 'integrated_3d_lips';
     this.lipMesh.position.copy(mesh.position);
     this.lipMesh.quaternion.copy(mesh.quaternion);
@@ -571,95 +526,47 @@ export class OuterHeadShell {
 
     // 6. GPU WebGL2 Stencil-Buffer Solid Cross-Section Cap (handles ANY slice angle: Samping & Depan,
     //    concave mouth arches, split corners, and all 52 GPU ARKit morphs at 0 CPU cost!)
-    this._setupLipStencilCap(lipGeo, mesh);
+    this.lipStencil = createLipStencil(this.lipMesh, this.group, this.lipClipPlane);
     this.hasIntegratedLips = true;
     this._updateLipCutCaps();
   }
 
-  _setupLipStencilCap(lipGeo, refMesh) {
-    const baseStencilMat = {
-      depthWrite: false,
-      depthTest: false,
-      colorWrite: false,
-      stencilWrite: true,
-      stencilFunc: THREE.AlwaysStencilFunc,
-      clippingPlanes: [this.lipClipPlane],
-    };
-
-    const backMat = new THREE.MeshBasicMaterial({
-      ...baseStencilMat,
-      side: THREE.BackSide,
-      stencilFail: THREE.IncrementWrapStencilOp,
-      stencilZFail: THREE.IncrementWrapStencilOp,
-      stencilZPass: THREE.IncrementWrapStencilOp,
-    });
-    const frontMat = new THREE.MeshBasicMaterial({
-      ...baseStencilMat,
-      side: THREE.FrontSide,
-      stencilFail: THREE.DecrementWrapStencilOp,
-      stencilZFail: THREE.DecrementWrapStencilOp,
-      stencilZPass: THREE.DecrementWrapStencilOp,
-    });
-
-    this.lipStencilGroup = new THREE.Group();
-    this.lipStencilGroup.position.copy(refMesh.position);
-    this.lipStencilGroup.quaternion.copy(refMesh.quaternion);
-    this.lipStencilGroup.scale.copy(refMesh.scale);
-
-    [backMat, frontMat].forEach((mat) => {
-      const m = new THREE.Mesh(lipGeo, mat);
-      m.morphTargetDictionary = refMesh.morphTargetDictionary;
-      m.morphTargetInfluences = refMesh.morphTargetInfluences; // Exact shared GPU morph array!
-      m.renderOrder = 11; // Runs cleanly after TongueMesh stencil cap (9->10)!
-      this.lipStencilGroup.add(m);
-    });
-    refMesh.parent.add(this.lipStencilGroup);
-
-    const capMat = new THREE.MeshStandardMaterial({
-      color: '#a84758',
-      roughness: 0.48,
-      metalness: 0.0,
-      stencilWrite: true,
-      stencilRef: 0,
-      stencilFunc: THREE.NotEqualStencilFunc,
-      stencilFail: THREE.ReplaceStencilOp,
-      stencilZFail: THREE.ReplaceStencilOp,
-      stencilZPass: THREE.ReplaceStencilOp,
-      side: THREE.DoubleSide,
-    });
-    this.lipCapPlane = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 1.4), capMat);
-    this.lipCapPlane.renderOrder = 12;
-    this.lipCapPlane.visible = false;
-    this.group.add(this.lipCapPlane);
+  _updateLipCutCaps() {
+    if (!this.lipStencil) return;
+    const cutting = this.viewMode === 'xray-cut' || this.viewMode === 'solid-cut';
+    updateLipStencil(this.lipStencil, this.group, this.lipClipPlane,
+      !this.useProceduralFallback && this.lipsVisible && cutting);
   }
 
-  /**
-   * Aligns the GPU WebGL2 Stencil Lip Cap Plane onto the active 3D slice plane (Samping or Depan).
-   */
-  _updateLipCutCaps() {
-    if (!this.lipCapPlane || !this.lipStencilGroup) return;
+  _updateVestibule(jaw, dt) {
+    if (!this.vestibule) return;
+    const geometry = this.lipMesh.geometry;
+    if (this._lastVestibuleAngle !== jaw.angle) {
+      this._lastVestibuleAngle = jaw.angle;
+      const { ring0, outerRing, worldPos, inner1Start, inner2Start, headToLocal } = this.vestibule;
+      const attr = geometry.attributes.position;
+      const gum = this._vestibulePoint;
+      for (let k = 0; k < ring0.length; k++) {
+        const p0 = worldPos[ring0[k]];
+        const pOut = worldPos[outerRing[k]];
+        const upperWeight = THREE.MathUtils.smoothstep(pOut.y - p0.y, -0.031, 0.031);
+        sampleVestibule(gum, p0.x * 0.92, upperWeight, jaw);
+        const offset = this._vestibuleMidpoint.copy(gum).lerp(p0, 0.57).applyMatrix4(headToLocal);
+        attr.setXYZ(inner1Start + k, offset.x, offset.y, offset.z);
+        gum.applyMatrix4(headToLocal);
+        attr.setXYZ(inner2Start + k, gum.x, gum.y, gum.z);
+      }
+      attr.needsUpdate = true;
+      this._vestibuleNormalsDirty = true;
+    }
 
-    const enableClip = this.viewMode === 'xray-cut' || this.viewMode === 'solid-cut';
-    const showCaps = !this.useProceduralFallback && this.lipsVisible && enableClip;
-
-    this.lipStencilGroup.visible = showCaps;
-    this.lipCapPlane.visible = showCaps;
-    if (!showCaps) return;
-
-    const n = this.clipNormal;
-    const headOffsetY = this.group.matrixWorld.elements[13] || 0.16;
-    const capNormal = n.clone().negate().normalize();
-    this.lipCapPlane.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), capNormal);
-
-    const refWorld = new THREE.Vector3(0, headOffsetY, 0.78);
-    const coplanarWorld = new THREE.Vector3();
-    this.lipClipPlane.projectPoint(refWorld, coplanarWorld);
-    coplanarWorld.addScaledVector(n, 0.0005);
-    this.lipCapPlane.position.set(
-      coplanarWorld.x,
-      coplanarWorld.y - headOffsetY,
-      coplanarWorld.z
-    );
+    // Keep the final update pending when the jaw stops between normal refreshes.
+    const interval = 1 / 30;
+    this._vestibuleNormalTime = Math.min(this._vestibuleNormalTime + dt, interval);
+    if (!this._vestibuleNormalsDirty || this._vestibuleNormalTime + 1e-6 < interval) return;
+    geometry.computeVertexNormals();
+    this._vestibuleNormalTime = 0;
+    this._vestibuleNormalsDirty = false;
   }
 
   /**
@@ -760,8 +667,9 @@ export class OuterHeadShell {
    * Drives facecap.glb's 52 ARKit morph targets calibrated 1:1 to our MRI mandible & Hijaiyah poses.
    * Both skin AND integrated 3D vermilion/mucosal lips share the exact same morph array on the GPU!
    */
-  applyPose(pose, audioLevel = 0) {
+  applyPose(pose, audioLevel = 0, jaw = this._restJaw, dt = 1 / 60) {
     if (!this.faceMesh || !this.faceMesh.morphTargetInfluences) return;
+    if (!this.useProceduralFallback && this.lipsVisible) this._updateVestibule(jaw, dt);
     const inf = this.faceMesh.morphTargetInfluences;
     const setMorph = (name, val) => {
       const idx = this.morphDict[name];
@@ -773,11 +681,12 @@ export class OuterHeadShell {
     const lipClose = THREE.MathUtils.clamp(pose.lipClose || 0, 0, 1);
     const lipRound = THREE.MathUtils.clamp(pose.lipRound || 0, 0, 1);
     const lipLabio = THREE.MathUtils.clamp(pose.lipLabiodental || 0, 0, 1);
-    const dynamicJaw = THREE.MathUtils.clamp((pose.jawOpen || 0) + audioLevel * 0.10, 0, 1);
+    const dynamicJaw = getJawOpening(pose, audioLevel);
 
     // 1:1 ratio with MRI mandible drop (-0.272 vs facecap jawOpen -0.604 -> exact factor 0.46!)
     const jawFactor = Math.max(0, 1.0 - lipClose * 1.0 - lipLabio * 0.82 - lipRound * 0.48);
     setMorph('jawOpen', dynamicJaw * 0.46 * jawFactor);
+    setMorph('jawForward', jaw.z * 0.65 * jawFactor);
 
     // Never drive mouthClose when jawOpen≈0 (it is an ARKit jawOpen-corrective that crosses lips!)
     setMorph('mouthClose', 0);

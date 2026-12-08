@@ -333,21 +333,25 @@ export function createPalateTextures() {
   hCtx.fillStyle = '#808080';
   hCtx.fillRect(0, 0, size, size);
 
-  for (let i = 0; i < 6; i++) {
-    const y = 42 + i * 32;
-    diffCtx.strokeStyle = 'rgba(176, 74, 96, 0.25)';
-    diffCtx.lineWidth = 7;
-    diffCtx.beginPath();
-    diffCtx.moveTo(40, y + 12);
-    diffCtx.quadraticCurveTo(size * 0.5, y - 16, size - 40, y + 12);
-    diffCtx.stroke();
-
-    hCtx.strokeStyle = 'rgba(215, 215, 215, 0.55)';
-    hCtx.lineWidth = 8;
-    hCtx.beginPath();
-    hCtx.moveTo(40, y + 12);
-    hCtx.quadraticCurveTo(size * 0.5, y - 16, size - 40, y + 12);
-    hCtx.stroke();
+  // UV v=0 is the front of the palate (bottom of the canvas). Paired,
+  // asymmetric rugae fade toward the gums and stop short of the midline raphe.
+  for (let fold = 0; fold < 4; fold++) {
+    for (const side of [-1, 1]) {
+      const y = size - 34 - fold * 25 + side * (fold % 2 ? 4 : -3);
+      const center = size / 2;
+      for (const [ctx, color, width] of [
+        [diffCtx, 'rgba(244, 179, 186, 0.44)', 7 - fold],
+        [hCtx, 'rgba(226, 226, 226, 0.65)', 8 - fold],
+      ]) {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = width;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(center + side * 14, y);
+        ctx.quadraticCurveTo(center + side * 73, y + 15, center + side * (145 - 8 * fold), y - 8);
+        ctx.stroke();
+      }
+    }
   }
 
   const map = new THREE.CanvasTexture(diffCanvas);
@@ -429,4 +433,23 @@ export function createPedestalTextures() {
 
   const normalMap = heightCanvasToNormalTexture(heightCanvas, 1.8);
   return { map, normalMap };
+}
+
+export function createLabialMaterial(clipPlane, wet) {
+  const material = applySubsurfaceScattering(
+    new THREE.MeshPhysicalMaterial({
+      color: wet ? '#bd697e' : '#c87682',
+      roughness: wet ? 0.27 : 0.49,
+      clearcoat: wet ? 0.59 : 0.26,
+      clearcoatRoughness: wet ? 0.19 : 0.39,
+      sheen: 0.28,
+      sheenRoughness: 0.54,
+      sheenColor: '#ffe0e6',
+      clippingPlanes: [clipPlane],
+      clipShadows: true,
+      side: THREE.DoubleSide,
+    }),
+    { color: '#b52840', intensity: 0.38, power: 2.4, wrap: 0.45 }
+  );
+  return applySolidCutInterior(material, { tint: '#9e4050', mixFactor: 0.55, darken: 0.72 });
 }

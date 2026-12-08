@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { FLOOR_SEGMENTS, sampleMouthFloor, setJawMotion } from './OralGeometry.js';
 import {
   applySubsurfaceScattering,
   applySolidCutInterior,
@@ -16,14 +17,23 @@ import {
 
 const SEGMENTS_U = 36;
 const SEGMENTS_V = 44;
+const RING = Array.from({ length: SEGMENTS_U + 1 }, (_, i) => {
+  const angle = i / SEGMENTS_U * Math.PI * 2;
+  return [Math.cos(angle), Math.sin(angle)];
+});
 
 export class TongueMesh {
-  constructor(parentGroup) {
+  constructor(parentGroup, palateCeiling = () => Infinity) {
     this.group = new THREE.Group();
     parentGroup.add(this.group);
+    this.palateCeiling = palateCeiling;
+    this._floor = new THREE.Vector3();
+    this._floorY = new Float32Array(FLOOR_SEGMENTS + 1);
+    this._floorZ = new Float32Array(FLOOR_SEGMENTS + 1);
+    this._restJaw = setJawMotion({}, 0.22);
 
-    // Independent clipping plane so default Samping view keeps the full sculpted 3D tongue intact,
-    // while Coronal (Depan) or deep Sagital slicing cleanly cross-sections the tongue!
+    // Match the anatomical cut on all axes, including the default sagittal slice.
+    // The closed loft fills the exposed tongue section through its own stencil cap.
     this.clipPlane = new THREE.Plane(new THREE.Vector3(-1, 0, 0), 10.0);
 
     const { map, normalMap, roughnessMap } = createTongueTextures();
@@ -58,7 +68,7 @@ export class TongueMesh {
     this.mesh.receiveShadow = true;
     this.group.add(this.mesh);
 
-    // WebGL2 Stencil-Buffer Solid Cross-Section Cap (runs at renderOrder 3->4, after mandible cap 1->2)
+    // Tongue stencil and cap run at render orders 9 and 10.
     this._setupStencilCap();
 
     this._ctrlPts = [
@@ -71,9 +81,6 @@ export class TongueMesh {
     ];
     this._curve = new THREE.CatmullRomCurve3(this._ctrlPts, false, 'centripetal', 0.5);
     this._pt = new THREE.Vector3();
-    this._tan = new THREE.Vector3();
-    this._up = new THREE.Vector3();
-    this._right = new THREE.Vector3(1, 0, 0);
     this._lastSig = null;
 
     this.updatePose(
@@ -152,14 +159,10 @@ export class TongueMesh {
   /**
    * Synchronizes multi-axis slicing on the tongue:
    * - In Coronal (front) or Axial (top) modes, slices the tongue cleanly with a solid red stencil cap.
-   * - In Sagittal (side) mode, keeps the whole sculpted 3D tongue intact at standard midline cuts (depth >= 0)
-   *   and cleanly cross-sections it with a solid cap when the user slices deeper past midline!
+   * - Sagittal cuts share the anatomical plane used by the floor of the mouth.
    */
-  setCutPlane(enabled, normal, constant, axis = 'sagittal', headOffsetY = 0.16) {
-    const sliceTongue =
-      enabled && (axis !== 'sagittal' || constant < 0.02);
-
-    if (!sliceTongue) {
+  setCutPlane(enabled, normal, constant, _axis = 'sagittal', headOffsetY = 0.16) {
+    if (!enabled) {
       this.clipPlane.set(normal, 10.0);
       this.stencilGroup.visible = false;
       this.capPlane.visible = false;
@@ -178,8 +181,8 @@ export class TongueMesh {
     const refWorld = new THREE.Vector3(0, headOffsetY - 0.04, 0.22);
     const coplanarWorld = new THREE.Vector3();
     this.clipPlane.projectPoint(refWorld, coplanarWorld);
-    // Offset slightly inward by 0.001 to avoid z-fighting, and subtract headGroup world Y offset
-    coplanarWorld.addScaledVector(normal, 0.001);
+    // Offset slightly inward to avoid z-fighting, then subtract the group Y offset.
+    coplanarWorld.addScaledVector(normal, 0.0004);
     this.capPlane.position.set(coplanarWorld.x, coplanarWorld.y - headOffsetY, coplanarWorld.z);
   }
 
@@ -222,34 +225,32 @@ export class TongueMesh {
     return geo;
   }
 
-  updatePose(pose, time = 0, audioLevel = 0) {
-    // Cheap transform-level micro-breathing (zero vertex rebuild cost when idle!)
-    this.group.position.y = Math.sin(time * 1.8) * 0.002;
+  updatePose(pose, time = 0, audioLevel = 0, jaw = this._restJaw, velumOpen = 0) {
 
     const trill =
       pose.curl > 0.5 ? Math.sin(time * 28.0) * 0.012 * (0.35 + audioLevel * 1.2) : 0;
 
     // Dirty-check: skip 3,200-tri vertex loft + computeVertexNormals() whenever pose is unchanged!
     const q = (v) => Math.round((v || 0) * 1500);
-    const sig = `${q(pose.tipY)}|${q(pose.tipZ)}|${q(pose.bladeY)}|${q(pose.midY)}|${q(pose.backY)}|${q(pose.backZ)}|${q(pose.sideLift)}|${q(pose.curl)}|${q(pose.groove)}|${q(pose.jawOpen)}|${q(pose.throatPinch)}|${pose.throatZone}|${q(trill)}|${q(audioLevel)}`;
+    const sig = `${q(pose.tipY)}|${q(pose.tipZ)}|${q(pose.bladeY)}|${q(pose.midY)}|${q(pose.backY)}|${q(pose.backZ)}|${q(pose.sideLift)}|${q(pose.curl)}|${q(pose.groove)}|${q(pose.jawOpen)}|${q(pose.throatPinch)}|${pose.throatZone}|${q(trill)}|${q(jaw.angle)}|${q(velumOpen)}`;
     if (sig === this._lastSig) return false;
     this._lastSig = sig;
 
-    const jawDrop = (pose.jawOpen - 0.22) * 0.13;
+    const jawDrop = (jaw.angle / 0.23 - 0.22) * 0.13;
     const backZ = pose.backZ || 0;
     const throatRetract = pose.throatZone === 1 ? (pose.throatPinch || 0) : 0;
 
-    // 6-point Catmull-Rom spine mathematically calibrated 1:1 to Class I MRI dental arch & pharynx
-    this._ctrlPts[0].set(0, -0.32, -0.08 - throatRetract * 0.065);
-    this._ctrlPts[1].set(
-      0,
-      -0.14 + pose.backY * 0.45,
-      -0.10 + backZ * 0.72 - throatRetract * 0.055
-    );
+    // Posterior sections descend toward the vallecula. Keep the rings in front of
+    // one another so compression against the palate cannot fold the sagittal cap.
+    const rootZ = -0.252 - throatRetract * 0.032;
+    const rootShoulderZ = -0.181 + backZ * 0.24 - throatRetract * 0.029;
+    const rootY = -0.321 - throatRetract * 0.013;
+    this._ctrlPts[0].set(0, rootY, rootZ);
+    this._ctrlPts[1].set(0, -0.124 + pose.backY * 0.54, rootShoulderZ);
     this._ctrlPts[2].set(
       0,
-      0.02 + pose.backY * 0.76,
-      -0.02 + backZ * 0.85
+      0.033 + pose.backY * 0.84,
+      Math.max(rootShoulderZ + 0.041, -0.053 + backZ * 0.77)
     );
     this._ctrlPts[3].set(
       0,
@@ -261,25 +262,33 @@ export class TongueMesh {
       0.01 + pose.bladeY * 0.72 - jawDrop * 0.34 + trill * 0.5,
       0.38 + pose.tipZ * 0.30
     );
+    const interdental = THREE.MathUtils.smoothstep(pose.tipZ, 0.08, 0.16);
+    const tipZ = 0.576 + pose.tipZ * 0.78 - pose.curl * 0.035;
     this._ctrlPts[5].set(
       0,
       -0.02 + pose.tipY * 0.84 + pose.curl * 0.045 - jawDrop * 0.22 + trill,
-      0.576 + pose.tipZ * 0.78 - pose.curl * 0.035
+      THREE.MathUtils.lerp(Math.min(tipZ, 0.600), tipZ, interdental)
     );
 
     const posAttr = this.geometry.attributes.position;
     const arr = posAttr.array;
-
+    const floorY = this._floorY;
+    const floorZ = this._floorZ;
+    for (let i = 0; i <= FLOOR_SEGMENTS; i++) {
+      sampleMouthFloor(this._floor, i / FLOOR_SEGMENTS, 0, false, jaw);
+      floorY[i] = this._floor.y;
+      floorZ[i] = this._floor.z;
+    }
+    const front = floorZ[0];
+    const rear = floorZ[FLOOR_SEGMENTS];
+    let floorRow = FLOOR_SEGMENTS - 1;
+    let z = -Infinity;
     for (let iv = 0; iv <= SEGMENTS_V; iv++) {
       const v = iv / SEGMENTS_V;
 
       this._curve.getPoint(v, this._pt);
-      this._curve.getTangent(v, this._tan).normalize();
+      z = Math.max(this._pt.z, z + 0.0004);
 
-      this._up.crossVectors(this._tan, this._right).normalize();
-      if (this._up.y < 0 && v > 0.25) {
-        this._up.negate();
-      }
 
       // Anatomically spatulate human tongue apex: wider rounded tip laterally, gently flattened vertically!
       const widthTipCap = Math.pow(Math.max(0, 1.0 - Math.pow(v, 8.2)), 0.36);
@@ -289,16 +298,27 @@ export class TongueMesh {
       // Lateral spread (Hafatul Lisan reaches inner upper molars at |X|=0.25..0.34 on Dhad!)
       const sideEnvelope = Math.sin(THREE.MathUtils.clamp((v - 0.16) / 0.74, 0, 1) * Math.PI);
       const halfWidth =
-        (0.225 * baseTaper * (1.0 - 0.36 * Math.pow(v, 1.85)) +
-          pose.sideLift * 0.135 * sideEnvelope) *
+        (0.257 * baseTaper * (1.0 - 0.44 * Math.pow(v, 1.85)) +
+          pose.sideLift * 0.118 * sideEnvelope) *
         widthTipCap;
 
-      const halfHeight = (0.136 * (1.0 - 0.58 * v) + 0.024) * heightTipCap * baseTaper;
-
+      const halfHeight = (0.211 - 0.151 * v) * heightTipCap * baseTaper;
+      while (floorRow > 0 && z > floorZ[floorRow]) floorRow--;
+      const floorT = THREE.MathUtils.clamp(
+        (floorZ[floorRow] - z) / (floorZ[floorRow] - floorZ[floorRow + 1]), 0, 1
+      );
+      const floorLimit = THREE.MathUtils.lerp(floorY[floorRow], floorY[floorRow + 1], floorT) - 0.010;
+      // Continue the underside behind the mylohyoid with a rounded turn toward the root.
+      const rearRound = 0.030 * Math.sqrt(Math.max(0, z - rootZ) / (rear - rootZ)) *
+        (1 - THREE.MathUtils.smoothstep(z, rootZ + 0.020, rootZ + 0.114));
+      const ventralY = THREE.MathUtils.lerp(rootY, floorLimit,
+        THREE.MathUtils.smoothstep(z, rootZ, rear)) - rearRound;
+      const floorContact = 1 - THREE.MathUtils.smoothstep(z, front - 0.010, front + 0.022);
+      const frontRelease = (1 - THREE.MathUtils.smoothstep(z, front - 0.172, front + 0.006)) ** 1.35;
+      const frontTaper = THREE.MathUtils.smoothstep(z, front - 0.195, front - 0.035);
+      const attachmentWidth = THREE.MathUtils.lerp(5, 18, frontTaper);
       for (let iu = 0; iu <= SEGMENTS_U; iu++) {
-        const theta = (iu / SEGMENTS_U) * Math.PI * 2.0;
-        const cosT = Math.cos(theta);
-        const sinT = Math.sin(theta);
+        const [cosT, sinT] = RING[iu];
 
         let localX = cosT * halfWidth;
         let localUp = sinT * halfHeight;
@@ -318,12 +338,16 @@ export class TongueMesh {
           const centerFactor = Math.exp(-Math.pow(cosT * 2.6, 2.0));
           const grooveDepth = (0.017 + pose.groove * 0.052 * sideEnvelope) * sinT;
           localUp -= centerFactor * grooveDepth;
+          // V-shaped sulcus: the median point faces back toward the root.
+          const sulcusV = 0.48 + 0.085 * Math.abs(cosT);
+          localUp -= 0.011 * Math.exp(-(((v - sulcusV) / 0.029) ** 2)) * sinT;
+
         }
 
         // Lateral margin elevation calibrated flush to inner upper molar cusps (Y=0.13..0.18 on Dhad!)
         if (pose.sideLift > 0.01) {
           const edgeFactor = Math.pow(Math.abs(cosT), 2.1);
-          localUp += edgeFactor * pose.sideLift * 0.075 * sideEnvelope;
+          localUp += edgeFactor * pose.sideLift * 0.087 * sideEnvelope;
         }
 
         // Subtle apex curl for Ra'
@@ -333,14 +357,37 @@ export class TongueMesh {
         }
 
         const idx = (iv * (SEGMENTS_U + 1) + iu) * 3;
-        arr[idx] = this._pt.x + localX;
-        arr[idx + 1] = this._pt.y + this._up.y * localUp;
-        arr[idx + 2] = this._pt.z + this._up.z * localUp;
+        const x = this._pt.x + localX;
+        let y = this._pt.y + localUp;
+        if (sinT < -0.001) {
+          // One continuous muscular base narrows into the anterior frenulum.
+          // Let it fade into the free blade over the sublingual recess.
+          const attachment = frontRelease * (-sinT) ** attachmentWidth;
+          const underside = THREE.MathUtils.lerp(y, Math.max(y, ventralY), floorContact);
+          y = THREE.MathUtils.lerp(underside, ventralY, attachment);
+        }
+
+        // Raised anterior poses stop on the lingual side of the incisors. Deliberate
+        // interdental gestures enter the gap below the upper incisal edge.
+        if (z > 0.601 - 0.32 * x * x && Math.abs(x) < 0.19) {
+          const toothContact = Math.max(interdental, THREE.MathUtils.smoothstep(z, 0.60, 0.62));
+          y = THREE.MathUtils.lerp(y, Math.min(y, -0.009), toothContact);
+        }
+
+        // Lingual molar envelope. Preserve lateral contact for Dhad without entering the crowns.
+        const molar = THREE.MathUtils.smoothstep(z, 0.123, 0.172) *
+          (1 - THREE.MathUtils.smoothstep(z, 0.39, 0.48)) *
+          THREE.MathUtils.smoothstep(y, 0.054, 0.090);
+        const lingualLimit = 0.2455 + 0.014 * THREE.MathUtils.smoothstep(y, 0.09, 0.145);
+        arr[idx] = x - Math.sign(x) * Math.max(0, Math.abs(x) - lingualLimit) * molar;
+        arr[idx + 1] = Math.min(y, this.palateCeiling(arr[idx], z) - 0.001);
+        arr[idx + 2] = z;
       }
     }
 
     posAttr.needsUpdate = true;
     this.geometry.computeVertexNormals();
+    this.geometry.computeBoundingSphere();
     return true;
   }
 }

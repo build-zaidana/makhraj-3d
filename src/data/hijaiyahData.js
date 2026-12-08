@@ -226,9 +226,9 @@ export const HIJAIYAH_LETTERS = [
           release: 1.0,
           pose: makePose({
             jawOpen: 0.25,
-            tipY: 0.22,
-            tipZ: 0.0,
-            bladeY: 0.14,
+            tipY: 0.255,
+            tipZ: -0.004,
+            bladeY: 0.15,
             midY: 0.0,
             sideLift: 0.38,
             backY: -0.06,
@@ -612,7 +612,7 @@ export const HIJAIYAH_LETTERS = [
     focusPoint: [0, 0.24, -0.22],
     cameraPreset: 'side',
     airflow: { mode: 'qalqalah', nasal: false, throatPulse: false, speed: 1.1 },
-    pose: makePose({ tipY: -0.10, tipZ: -0.10, midY: -0.03, backY: 0.172, backZ: -0.18, jawOpen: 0.34 }),
+    pose: makePose({ tipY: -0.10, tipZ: -0.10, midY: -0.03, backY: 0.213, backZ: -0.183, jawOpen: 0.34 }),
   },
   {
     id: 'kaf',
@@ -648,7 +648,7 @@ export const HIJAIYAH_LETTERS = [
     focusPoint: [0, 0.19, 0.59],
     cameraPreset: 'side',
     airflow: { mode: 'jahr', nasal: false, throatPulse: false, speed: 1.15 },
-    pose: makePose({ tipY: 0.22, tipZ: 0.0, bladeY: 0.14, midY: -0.01, sideLift: 0.42, backY: -0.04, jawOpen: 0.24 }),
+    pose: makePose({ tipY: 0.24, tipZ: -0.004, bladeY: 0.14, midY: -0.01, sideLift: 0.42, backY: -0.04, jawOpen: 0.24 }),
   },
   {
     id: 'mim',
