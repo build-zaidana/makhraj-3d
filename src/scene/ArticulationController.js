@@ -159,16 +159,53 @@ export class ArticulationController {
 
     const speedMult = this.getSpeedMultiplier();
     const targetPose = this.targetLetter.pose;
+    const sequence = this.targetLetter.motionSequence;
 
     // During active pronunciation pulse:
-    // - Open Al-Jauf vowels (Alif Mad): stay smoothly open with a steady resonant hold (no initial jaw dip)
+    // - Letters with explicit `motionSequence` step through multi-syllable poses (e.g. Alif: "A" -> "li" -> "ff")
+    // - Open Al-Jauf vowels without sequence: stay smoothly open with a steady resonant hold
     // - Consonants: briefly relax -> ramp emphatically into target articulation -> settle
     let emphasis = 1.0;
+    let activeGoalPose = null;
+
     if (this._pulseActive) {
       this._pulseTime += dt * speedMult;
-      const p = this._pulseTime / this._pulseDuration;
+      const duration = sequence?.duration || this._pulseDuration;
+      const p = this._pulseTime / duration;
 
-      if (this.targetLetter.makhraj === 'aljauf') {
+      if (sequence && Array.isArray(sequence.phases) && sequence.phases.length > 0) {
+        if (p < 1.0) {
+          const phases = sequence.phases;
+          let phaseIdx = phases.findIndex((ph) => p < ph.end);
+          if (phaseIdx === -1) {
+            // Tail settle back toward the letter's base pose
+            const last = phases[phases.length - 1];
+            const tailSpan = Math.max(0.001, 1.0 - last.end);
+            const t = THREE.MathUtils.smoothstep((p - last.end) / tailSpan, 0, 1);
+            activeGoalPose = {};
+            for (const key of POSE_KEYS) {
+              activeGoalPose[key] = THREE.MathUtils.lerp(last.pose[key], targetPose[key], t);
+            }
+            this._releaseFactor = THREE.MathUtils.lerp(last.release ?? 0.5, 0, t);
+          } else {
+            const curr = phases[phaseIdx];
+            const prevStart = phaseIdx === 0 ? 0 : phases[phaseIdx - 1].end;
+            const span = Math.max(0.001, curr.end - prevStart);
+            // Blend smoothly over the first 25% of each phase so transitions stay fluid without losing hold clarity
+            const blendT = THREE.MathUtils.smoothstep((p - prevStart) / (span * 0.25), 0, 1);
+            const prevPose = phaseIdx === 0 ? targetPose : phases[phaseIdx - 1].pose;
+            activeGoalPose = {};
+            for (const key of POSE_KEYS) {
+              activeGoalPose[key] = THREE.MathUtils.lerp(prevPose[key], curr.pose[key], blendT);
+            }
+            this._releaseFactor = curr.release ?? 1.0;
+          }
+        } else {
+          this._pulseActive = false;
+          this._releaseFactor = 0;
+          emphasis = 1.0;
+        }
+      } else if (this.targetLetter.makhraj === 'aljauf') {
         if (p < 0.18) {
           const t = p / 0.18;
           emphasis = THREE.MathUtils.lerp(0.95, 1.06, t);
@@ -215,7 +252,9 @@ export class ArticulationController {
     for (const key of POSE_KEYS) {
       const restVal = REST_POSE[key];
       const dynamics = POSE_DYNAMICS[key] || { omega: 12, zeta: 1 };
-      let goalVal = restVal + (targetPose[key] - restVal) * emphasis;
+      let goalVal = activeGoalPose
+        ? activeGoalPose[key]
+        : restVal + (targetPose[key] - restVal) * emphasis;
 
       // Living muscle tremor while the sound is actually sustained.
       const tremor = SUSTAIN_TREMOR[key];

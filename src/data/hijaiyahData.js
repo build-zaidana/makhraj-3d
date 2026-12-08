@@ -195,6 +195,57 @@ export const HIJAIYAH_LETTERS = [
     cameraPreset: 'side',
     airflow: { mode: 'open', nasal: false, throatPulse: true, speed: 1.0 },
     pose: makePose({ jawOpen: 0.55, tipY: -0.08, tipZ: -0.04, midY: -0.06, backY: -0.05 }),
+    motionSequence: {
+      duration: 0.95,
+      phases: [
+        // 1. "A" — mulut terbuka lebar, lidah rileks di lantai mulut
+        {
+          label: 'A',
+          end: 0.34,
+          release: 0.85,
+          pose: makePose({
+            jawOpen: 0.58,
+            tipY: -0.09,
+            tipZ: -0.04,
+            bladeY: -0.05,
+            midY: -0.06,
+            backY: -0.05,
+          }),
+        },
+        // 2. "li" — rahang lebih menutup dibanding "A", ujung lidah menempel di atap mulut belakang gigi atas
+        {
+          label: 'li',
+          end: 0.65,
+          release: 1.0,
+          pose: makePose({
+            jawOpen: 0.25,
+            tipY: 0.22,
+            tipZ: 0.0,
+            bladeY: 0.14,
+            midY: 0.01,
+            sideLift: 0.38,
+            backY: -0.04,
+          }),
+        },
+        // 3. "ff" — mulut menutup lebih rapat dibanding "A", bibir bawah mendekat ke gigi atas, ujung lidah turun
+        {
+          label: 'ff',
+          end: 0.92,
+          release: 0.9,
+          pose: makePose({
+            jawOpen: 0.12,
+            lipClose: 0.12,
+            lipLabiodental: 0.92,
+            tipY: -0.06,
+            tipZ: -0.04,
+            bladeY: -0.03,
+            midY: -0.03,
+            sideLift: 0.0,
+            backY: -0.04,
+          }),
+        },
+      ],
+    },
   },
   {
     id: 'ba',
