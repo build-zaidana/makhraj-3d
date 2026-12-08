@@ -88,13 +88,32 @@ export class ArticulationController {
     const speedMult = this.getSpeedMultiplier();
     const targetPose = this.targetLetter.pose;
 
-    // During active pronunciation pulse: briefly relax -> ramp emphatically into target pose -> settle
+    // During active pronunciation pulse:
+    // - Open Al-Jauf vowels (Alif Mad): stay smoothly open with a steady resonant hold (no initial jaw dip)
+    // - Consonants: briefly relax -> ramp emphatically into target articulation -> settle
     let emphasis = 1.0;
     if (this._pulseActive) {
       this._pulseTime += dt * speedMult;
       const p = this._pulseTime / this._pulseDuration;
 
-      if (p < 0.20) {
+      if (this.targetLetter.makhraj === 'aljauf') {
+        if (p < 0.18) {
+          const t = p / 0.18;
+          emphasis = THREE.MathUtils.lerp(0.95, 1.06, t);
+          this._releaseFactor = t;
+        } else if (p < 0.84) {
+          emphasis = 1.06;
+          this._releaseFactor = 1.0;
+        } else if (p < 1.0) {
+          const t = (p - 0.84) / 0.16;
+          emphasis = THREE.MathUtils.lerp(1.06, 1.0, t);
+          this._releaseFactor = 1.0 - t;
+        } else {
+          this._pulseActive = false;
+          this._releaseFactor = 0;
+          emphasis = 1.0;
+        }
+      } else if (p < 0.20) {
         emphasis = THREE.MathUtils.lerp(1.0, 0.25, p / 0.20);
         this._releaseFactor = 0;
       } else if (p < 0.52) {

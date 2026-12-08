@@ -102,14 +102,25 @@ export const ORGAN_LANDMARKS = [
     match: (l) => ['ain', 'ha'].includes(l.id),
   },
   {
+    id: 'jauf',
+    label: 'Rongga Mulut & Tenggorokan',
+    sub: 'Al-Jauf (Makhraj Muqaddar)',
+    role: 'Ruang kosong dari rongga tenggorokan hingga rongga mulut tempat keluarnya bunyi mad panjang (Alif Mad ا, serta Waw & Ya mad) tanpa titik sentuh organ.',
+    letters: ['alif'],
+    pos: new THREE.Vector3(0.0, 0.15, 0.12),
+    offset: { x: 14, y: -16 },
+    onlyWhenActive: true,
+    match: (l) => l.makhraj === 'aljauf',
+  },
+  {
     id: 'vocals',
     label: 'Pita Suara',
     sub: 'Tenggorokan Bawah (ء ه)',
     role: 'Pangkal tenggorokan paling bawah tempat keluarnya Hamzah (ء) dan Ha besar (ه).',
-    letters: ['hamzah', 'haa', 'alif'],
+    letters: ['hamzah', 'haa'],
     pos: new THREE.Vector3(0.0, -0.74, -0.24),
     offset: { x: 16, y: 8 },
-    match: (l) => ['hamzah', 'haa', 'alif'].includes(l.id),
+    match: (l) => ['hamzah', 'haa'].includes(l.id),
   },
 ];
 

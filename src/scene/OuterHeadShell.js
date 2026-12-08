@@ -797,8 +797,9 @@ export class OuterHeadShell {
     setMorph('mouthPucker', lipRound * 0.88);
     setMorph('mouthFunnel', lipRound * 0.48);
 
-    // Subtle relaxed neutral expression
-    const neutralRest = Math.max(0, 1 - Math.max(lipRound, lipClose, lipLabio));
+    // Subtle relaxed neutral expression (zero smile distortion during lip closure/rounding/labiodental or wide open jaw like Alif Mad)
+    const openJawRelief = THREE.MathUtils.clamp((dynamicJaw - 0.28) / 0.24, 0, 1);
+    const neutralRest = Math.max(0, 1 - Math.max(lipRound, lipClose, lipLabio)) * (1 - openJawRelief);
     setMorph('mouthSmile_L', 0.04 * neutralRest);
     setMorph('mouthSmile_R', 0.04 * neutralRest);
   }
