@@ -25,6 +25,71 @@ const POSE_KEYS = [
   'throatPinch',
 ];
 
+/**
+ * Per-parameter spring profiles. Light, fast parts (tongue tip) use a high
+ * frequency with a little underdamping so they overshoot and settle like soft
+ * tissue; heavy parts (tongue root, jaw) are slower and almost critically damped.
+ * Units are angular frequency (rad/s) and damping ratio.
+ */
+const POSE_DYNAMICS = {
+  tipY: { omega: 19.0, zeta: 0.75 },
+  tipZ: { omega: 17.0, zeta: 0.78 },
+  bladeY: { omega: 15.0, zeta: 0.85 },
+  midY: { omega: 12.0, zeta: 0.9 },
+  backY: { omega: 9.0, zeta: 0.95 },
+  backZ: { omega: 9.0, zeta: 0.95 },
+  sideLift: { omega: 11.0, zeta: 0.9 },
+  curl: { omega: 18.0, zeta: 0.65 },
+  groove: { omega: 16.0, zeta: 0.9 },
+  jawOpen: { omega: 10.0, zeta: 1.0 },
+  lipClose: { omega: 18.0, zeta: 0.9 },
+  lipRound: { omega: 16.0, zeta: 0.9 },
+  lipLabiodental: { omega: 18.0, zeta: 0.9 },
+  throatPinch: { omega: 11.0, zeta: 0.95 },
+};
+
+// Small living tremor (amplitude, radians/sec, phase) while a sound is held.
+const SUSTAIN_TREMOR = {
+  tipY: [0.0032, 26.0, 0.0],
+  tipZ: [0.0016, 19.0, 0.6],
+  bladeY: [0.002, 21.0, 0.4],
+  midY: [0.0024, 17.0, 1.1],
+  backY: [0.0016, 11.0, 2.3],
+  groove: [0.0018, 23.0, 0.7],
+  jawOpen: [0.0026, 9.0, 0.0],
+};
+
+const SETTLE_EPS = 0.0004;
+const SETTLE_VEL = 0.004;
+
+/**
+ * Exact analytic step of a damped harmonic oscillator, stable for any dt.
+ * Returns [position, velocity].
+ */
+function springStep(x, v, goal, omega, zeta, dt) {
+  const w = Math.max(0.001, omega);
+  const z = Math.min(1, Math.max(0.05, zeta));
+  const e0 = x - goal;
+
+  if (z < 0.999) {
+    const wd = w * Math.sqrt(1 - z * z);
+    const decay = Math.exp(-z * w * dt);
+    const cos = Math.cos(wd * dt);
+    const sin = Math.sin(wd * dt);
+    const a = e0;
+    const b = (v + z * w * e0) / wd;
+    return [
+      goal + decay * (a * cos + b * sin),
+      decay * (-z * w * (a * cos + b * sin) + wd * (b * cos - a * sin)),
+    ];
+  }
+
+  const decay = Math.exp(-w * dt);
+  const a = e0;
+  const b = v + w * e0;
+  return [goal + (a + b * dt) * decay, (b - w * (a + b * dt)) * decay];
+}
+
 const REST_POSE = {
   tipY: -0.05,
   tipZ: -0.04,
@@ -47,6 +112,12 @@ export class ArticulationController {
   constructor() {
     this.currentPose = { ...REST_POSE };
     this.targetLetter = null;
+
+    // One velocity per pose key: the tongue tip leads while the root and jaw
+    // trail behind, giving follow-through instead of a single rigid lerp.
+    this._velocity = {};
+    for (const key of POSE_KEYS) this._velocity[key] = 0;
+    this._time = 0;
 
     // Pronunciation pulse cycle when user presses "Ucapkan"
     this._pulseActive = false;
@@ -83,6 +154,7 @@ export class ArticulationController {
   }
 
   update(dt) {
+    this._time += dt;
     if (!this.targetLetter) return this.currentPose;
 
     const speedMult = this.getSpeedMultiplier();
@@ -137,12 +209,34 @@ export class ArticulationController {
       this._releaseFactor = 0;
     }
 
-    const lerpRate = Math.min(1.0, dt * 8.5 * speedMult);
+    const sustain = this._releaseFactor;
+    const motionScale = speedMult;
 
     for (const key of POSE_KEYS) {
       const restVal = REST_POSE[key];
-      const goalVal = restVal + (targetPose[key] - restVal) * emphasis;
-      this.currentPose[key] = THREE.MathUtils.lerp(this.currentPose[key], goalVal, lerpRate);
+      const dynamics = POSE_DYNAMICS[key] || { omega: 12, zeta: 1 };
+      let goalVal = restVal + (targetPose[key] - restVal) * emphasis;
+
+      // Living muscle tremor while the sound is actually sustained.
+      const tremor = SUSTAIN_TREMOR[key];
+      if (sustain > 0.01 && tremor) {
+        goalVal += Math.sin(this._time * tremor[1] + tremor[2]) * tremor[0] * sustain;
+      }
+
+      let zeta = dynamics.zeta;
+      if (key === 'curl' && this.targetLetter.sifat?.includes('Takrir')) zeta = 0.55;
+
+      let x = this.currentPose[key];
+      let v = this._velocity[key];
+      [x, v] = springStep(x, v, goalVal, dynamics.omega * motionScale, zeta, dt);
+
+      // Settle exactly so the mesh dirty-check can stop rebuilding vertices.
+      if (Math.abs(x - goalVal) < SETTLE_EPS && Math.abs(v) < SETTLE_VEL) {
+        x = goalVal;
+        v = 0;
+      }
+      this.currentPose[key] = x;
+      this._velocity[key] = v;
     }
     this.currentPose.throatZone = targetPose.throatZone;
 
