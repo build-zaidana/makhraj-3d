@@ -165,9 +165,9 @@ export class TongueMesh {
     this.capMat = new THREE.MeshStandardMaterial({
       map: this._capTextures.sagittal.map,
       normalMap: this._capTextures.sagittal.normalMap,
-      normalScale: new THREE.Vector2(0.95, 0.95),
+      normalScale: new THREE.Vector2(0.32, 0.32),
       color: '#ffffff',
-      roughness: 0.52,
+      roughness: 0.48,
       metalness: 0.0,
       stencilWrite: true,
       stencilRef: 0,
@@ -299,88 +299,102 @@ export class TongueMesh {
     const backBulge = Math.max(0.0, -backZ * 0.50 + throatRetract * 0.60);
 
     // ---- 1. DORSAL + POSTERIOR PHARYNGEAL ARCH CONTOUR (7 MRI-calibrated stations) ----
-    // Natural real-human speech MRI tongue profile:
-    // Smooth convex dome in mid/posterior oral cavity + supple curved anterior blade & rounded tip!
-    const d0Y = -0.335;
-    const d0Z = -0.135 - throatRetract * 0.062;
+    // Sleek, authentic real-human tongue proportions:
+    // Smooth rounded curve from vallecula -> agile arched oral body -> supple thin blade & rounded tip!
+    const d0Y = -0.275;
+    const d0Z = -0.115 - throatRetract * 0.055;
     this._dorsalPts[0].set(0, d0Y, d0Z);
     this._dorsalPts[1].set(
       0,
-      -0.140 + pose.backY * 0.28,
-      -0.165 + backZ * 0.64 - throatRetract * 0.072 - backBulge * 0.015
+      -0.125 + pose.backY * 0.34,
+      -0.145 + backZ * 0.62 - throatRetract * 0.070 - backBulge * 0.012
     );
+    const d2Y = 0.048 + pose.backY * 0.86 + backBulge * 0.014;
     this._dorsalPts[2].set(
       0,
-      0.088 + pose.backY * 0.80 + backBulge * 0.018,
-      -0.075 + backZ * 0.80 - throatRetract * 0.035
+      d2Y,
+      -0.062 + backZ * 0.78 - throatRetract * 0.032
     );
+    const d3Y = 0.078 + pose.midY * 0.78 + Math.max(0, pose.backY) * 0.12 - jawDrop * 0.24;
     this._dorsalPts[3].set(
       0,
-      0.132 + pose.midY * 0.74 - jawDrop * 0.24,
-      0.140 + backZ * 0.20
+      d3Y,
+      0.142 + backZ * 0.20
     );
-    const d4Y = 0.090 + pose.bladeY * 0.74 - jawDrop * 0.30 + trill * 0.45;
+    const d4Y = 0.048 + pose.bladeY * 0.78 - jawDrop * 0.28 + trill * 0.45;
     const d4Z = 0.355 + tipZ * 0.32;
     this._dorsalPts[4].set(0, d4Y, d4Z);
 
-    const d5Y = 0.038 + pose.tipY * 0.76 + pose.bladeY * 0.16 + pose.curl * 0.032 - jawDrop * 0.24 + trill * 0.8;
+    const d5Y = 0.014 + pose.tipY * 0.80 + pose.bladeY * 0.16 + pose.curl * 0.032 - jawDrop * 0.24 + trill * 0.8;
     const d5Z = 0.515 + tipZ * 0.70 - pose.curl * 0.020;
     this._dorsalPts[5].set(0, d5Y, d5Z);
 
-    const tipTopY = 0.002 + pose.tipY * 0.86 + pose.curl * 0.048 - jawDrop * 0.20 + trill;
+    const tipTopY = -0.008 + pose.tipY * 0.88 + pose.curl * 0.048 - jawDrop * 0.20 + trill;
     const tipTopZ = 0.586 + tipZ * 0.80 - pose.curl * 0.032;
     this._dorsalPts[6].set(0, tipTopY, tipTopZ);
 
-    // ---- 2. VENTRAL FLOOR-TO-FREE-BLADE CONTOUR (6 MRI-calibrated stations) ----
-    // Posterior & mid muscular body anchors solidly down to hyoid & floor of mouth (z = -0.13..+0.26),
-    // while the anterior 1/3 (blade + tip) curves freely as a real flexible ~1cm fleshy tongue tip
-    // leaving a natural sublingual hollow behind the lower incisors (ZERO giant triangular fan/wedge!)
+    // ---- 2. VENTRAL UNDERSIDE CONTOUR (6 MRI-calibrated stations — SLEEK HUMAN THICKNESS!) ----
+    // The underside rises smoothly together with the tongue body on Isti'la / Qaf / Zha so the tongue
+    // maintains authentic ~1.6-2.0 cm human muscular thickness (never balloons into a giant thick slab!)
+    // and forms a clean, rounded posterior root with ZERO sharp 90-degree corner at the epiglottis!
     this._ventralPts[0].set(0, d0Y, d0Z);
-    this._ventralPts[1].set(0, -0.292 - jawDrop * 0.22, 0.015 + backZ * 0.12);
-    this._ventralPts[2].set(0, -0.242 - jawDrop * 0.38, 0.185 + backZ * 0.06);
-    // Anterior frenulum/genioglossus floor attachment sits tucked back behind lower gum (z ~ 0.30),
-    // so lifting the tip on ت/د/ط/ن/ل curves cleanly upward like a real human tongue!
-    this._ventralPts[3].set(
-      0,
-      Math.min(d4Y - 0.115, -0.178 - jawDrop * 0.36 + Math.max(0, pose.tipY) * 0.14),
-      0.325 + tipZ * 0.16
+    const b1Y = Math.min(d2Y - 0.145, -0.228 + Math.max(0, pose.backY) * 0.36 - jawDrop * 0.18);
+    this._ventralPts[1].set(0, b1Y, -0.015 + backZ * 0.24);
+
+    const b2Y = Math.min(
+      d3Y - 0.140,
+      -0.182 + Math.max(0, pose.midY) * 0.38 + Math.max(0, pose.backY) * 0.22 - jawDrop * 0.30
     );
-    // Free flexible underside of the anterior blade (~6-8mm thick fleshy ribbon!)
-    const bladeUnderY = Math.max(-0.185 - jawDrop * 0.35, d5Y - 0.072);
-    this._ventralPts[4].set(0, bladeUnderY, 0.482 + tipZ * 0.58);
+    this._ventralPts[2].set(0, b2Y, 0.175 + backZ * 0.12);
+
+    // Anterior sublingual floor attachment tucked cleanly behind lower gum
+    const b3Y = Math.min(
+      d4Y - 0.092,
+      -0.150 - jawDrop * 0.28 + Math.max(0, pose.tipY) * 0.20 + Math.max(0, pose.bladeY) * 0.22
+    );
+    this._ventralPts[3].set(0, b3Y, 0.328 + tipZ * 0.22);
+
+    // Supple, slim free anterior blade (~5-7mm thick fleshy tongue ribbon!)
+    const bladeUnderY = Math.max(-0.165 - jawDrop * 0.28, d5Y - 0.056);
+    this._ventralPts[4].set(0, bladeUnderY, 0.484 + tipZ * 0.58);
 
     // Soft rounded fleshy underside of apex just behind the semicircular tip
-    this._ventralPts[5].set(0, tipTopY - 0.044, tipTopZ - 0.022);
+    this._ventralPts[5].set(0, tipTopY - 0.036, tipTopZ - 0.018);
 
     const posAttr = this.geometry.attributes.position;
     const arr = posAttr.array;
 
-    // Last 5 rings form a smooth hemispherical rounded human tongue apex (zero sharp needle pinch!)
+    // Smooth semicircular rounding at BOTH posterior root (v < 0.07) and anterior tip (v > 0.915)
+    const ROOT_ROUND_END = 0.065;
     const TIP_ROUND_START = 0.915;
 
     for (let iv = 0; iv <= SEGMENTS_V; iv++) {
       const v = iv / SEGMENTS_V;
 
       let vSample = v;
-      let tipRoundCos = 1.0;
+      let endRoundCos = 1.0;
       let tipAdvance = 0.0;
-      if (v > TIP_ROUND_START) {
+      if (v < ROOT_ROUND_END) {
+        const rr = v / ROOT_ROUND_END; // 0..1 across rounded posterior root base
+        vSample = ROOT_ROUND_END * (0.25 + 0.75 * Math.sin(rr * Math.PI * 0.5));
+        endRoundCos = iv === 0 ? 0.0 : Math.sin(rr * Math.PI * 0.5);
+      } else if (v > TIP_ROUND_START) {
         const tr = (v - TIP_ROUND_START) / (1.0 - TIP_ROUND_START); // 0..1 across rounded apex cap
         vSample = TIP_ROUND_START + (1.0 - TIP_ROUND_START) * Math.sin(tr * Math.PI * 0.5) * 0.75;
-        tipRoundCos = iv === SEGMENTS_V ? 0.0 : Math.cos(tr * Math.PI * 0.5);
-        tipAdvance = Math.sin(tr * Math.PI * 0.5) * 0.020;
+        endRoundCos = iv === SEGMENTS_V ? 0.0 : Math.cos(tr * Math.PI * 0.5);
+        tipAdvance = Math.sin(tr * Math.PI * 0.5) * 0.018;
       }
 
       this._dorsalCurve.getPoint(vSample, this._dPt);
       this._ventralCurve.getPoint(vSample, this._bPt);
 
-      // Center & half-span vector between dorsal arch and ventral floor
+      // Center & half-span vector between dorsal arch and ventral underside
       this._mid.addVectors(this._dPt, this._bPt).multiplyScalar(0.5);
       this._halfH.subVectors(this._dPt, this._bPt).multiplyScalar(0.5);
 
-      // Apply smooth semicircular apex rounding at the very front
+      // Apply smooth semicircular rounding at root & apex
       this._mid.z += tipAdvance;
-      this._halfH.multiplyScalar(tipRoundCos);
+      this._halfH.multiplyScalar(endRoundCos);
 
       // Ensure watertight pole closure at vallecula (iv = 0) and tip (iv = SEGMENTS_V)
       const rootCap = iv === 0 ? 0.0 : Math.pow(Math.min(1.0, v * 5.2), 0.45);
