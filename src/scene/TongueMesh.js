@@ -7,27 +7,23 @@ import {
 } from './TextureGenerator.js';
 
 /**
- * TongueMesh — Lifelike 1:1 MRI-Proportioned Anatomical Human Tongue
+ * TongueMesh — True Volumetric Floor-to-Dorsum Anatomical Human Tongue (VocalTractLab / Netter Style)
  *
- * Key Anatomical & Realism Features:
- *  - High-resolution lofted D-profile geometry (44x54) with flat-arched dorsal table,
- *    thin supple spatulate apex, median dorsal sulcus, and pharyngeal root curving to vallecula
- *  - Exact UV alignment (u=0.50 = top dorsal midline, v=1 = tip, v=0 = pharyngeal root)
- *    paired with 1024x1024 zoned PBR maps (velvety filiform/fungiform/circumvallate papillae
- *    dorsally vs slick vascular mucosa & ranine veins ventrally)
- *  - Integrated watertight Genioglossus Muscular Base + Lingual Frenulum web anchoring the
- *    underside of the tongue seamlessly into the floor of mouth & mandibular symphysis
- *  - Muscular Hydrostat volume conservation (protrusion thins; retraction domes posteriorly)
- *  - Soft-tissue Palate Vault Contact Squish (flattens flush against hard/soft palate without clipping)
- *  - WebGL2 Stencil-Buffer Solid Cross-Section Cap (renderOrder 9->10) textured with radiating
- *    genioglossus intrinsic muscle fibers
+ * Unlike parametric "floating tube" tongues, this mesh is bounded by TWO anatomical sagittal surfaces:
+ *   1. Upper/Posterior Dorsal Contour (vallecula -> vertical pharyngeal root -> full rounded dome -> plump tip)
+ *   2. Lower Ventral/Floor Contour (hyoid -> mylohyoid/geniohyoid floor -> inner chin -> sublingual recess -> tip)
+ *
+ * Key Realism Features:
+ *  - Fills the oral cavity solidly down to the floor of mouth (zero floating gap, zero detached rear bulb)
+ *  - Flush midline sagittal slicing (`X = 0`) matching the rest of the cutaway head, revealing a
+ *    coordinate-calibrated 1024x1024 Genioglossus Fan + Geniohyoid striated muscle cross-section cap
+ *  - Automatic bilateral Coronal cross-section texture (Lingual Septum + transverse/vertical muscle) in Depan mode
+ *  - 1024x1024 velvety matte-moist papillary dorsum PBR surface visible inside the 3D left dental arch
+ *  - Hydrostatic volume conservation + real-time soft-tissue Palate Vault Contact Squish
  */
 
-const SEGMENTS_U = 44;
-const SEGMENTS_V = 54;
-
-const ROOT_SEG_U = 20;
-const ROOT_SEG_V = 18;
+const SEGMENTS_U = 48;
+const SEGMENTS_V = 58;
 
 // Analytical hard/soft palate ceiling matching VocalTract._palateOralCurve 1:1
 const PALATE_Z = [-0.295, -0.17, 0.0, 0.24, 0.46, 0.615];
@@ -43,7 +39,6 @@ function evalPalateCeilingY(x, z) {
     for (let i = 0; i < PALATE_Z.length - 1; i++) {
       if (z >= PALATE_Z[i] && z <= PALATE_Z[i + 1]) {
         const t = (z - PALATE_Z[i]) / (PALATE_Z[i + 1] - PALATE_Z[i]);
-        // Smooth hermite blend between anatomical control stations
         const s = t * t * (3.0 - 2.0 * t);
         centerY = PALATE_Y[i] + (PALATE_Y[i + 1] - PALATE_Y[i]) * s;
         break;
@@ -51,7 +46,6 @@ function evalPalateCeilingY(x, z) {
     }
   }
 
-  // Lateral palatal arch curves gently downward toward molar cusps
   const normX = Math.min(1.0, Math.abs(x) / 0.34);
   const archDrop = normX * normX * 0.095;
   return centerY - archDrop;
@@ -62,12 +56,10 @@ export class TongueMesh {
     this.group = new THREE.Group();
     parentGroup.add(this.group);
 
-    // Independent clipping plane so default Samping view keeps the sculpted 3D tongue intact,
-    // while Coronal (Depan) or deep Sagittal slicing cleanly cross-sections the tongue!
     this.clipPlane = new THREE.Plane(new THREE.Vector3(-1, 0, 0), 10.0);
 
     const { map, normalMap, roughnessMap } = createTongueTextures();
-    const muscleCapTex = createTongueMuscleCapTexture();
+    this._capTextures = createTongueMuscleCapTexture();
 
     this.geometry = this._createLoftGeometry();
     this.material = applySolidCutInterior(
@@ -78,19 +70,19 @@ export class TongueMesh {
           normalScale: new THREE.Vector2(1.05, 1.05),
           roughnessMap,
           color: new THREE.Color('#ffffff'),
-          roughness: 1.0, // Driven directly by anatomically zoned roughnessMap (matte papillary dorsum vs wet ventral)
+          roughness: 1.0, // Driven by anatomically zoned roughnessMap (velvety matte dorsum vs wet ventral)
           metalness: 0.0,
-          clearcoat: 0.30, // Subtle natural saliva film, NOT plastic varnish
-          clearcoatRoughness: 0.56,
+          clearcoat: 0.28,
+          clearcoatRoughness: 0.58,
           clearcoatRoughnessMap: roughnessMap,
-          sheen: 0.28,
-          sheenRoughness: 0.68,
+          sheen: 0.26,
+          sheenRoughness: 0.70,
           sheenColor: new THREE.Color('#f7cfd8'),
           clippingPlanes: [this.clipPlane],
           clipShadows: true,
           side: THREE.DoubleSide,
         }),
-        { color: '#b8223c', intensity: 0.44, power: 2.2, wrap: 0.50 }
+        { color: '#b8223c', intensity: 0.42, power: 2.2, wrap: 0.48 }
       ),
       { tint: '#963448', mixFactor: 0.52, darken: 0.74 }
     );
@@ -100,49 +92,19 @@ export class TongueMesh {
     this.mesh.receiveShadow = true;
     this.group.add(this.mesh);
 
-    // Integrated Genioglossus Ventral Root & Lingual Frenulum anchoring tongue to floor of mouth
-    this.rootGeometry = this._createRootFrenulumGeometry();
-    this.rootMaterial = applySolidCutInterior(
-      applySubsurfaceScattering(
-        new THREE.MeshPhysicalMaterial({
-          color: new THREE.Color('#b65267'),
-          roughness: 0.40,
-          metalness: 0.0,
-          clearcoat: 0.34,
-          clearcoatRoughness: 0.38,
-          sheen: 0.16,
-          sheenRoughness: 0.60,
-          sheenColor: new THREE.Color('#f0bac6'),
-          clippingPlanes: [this.clipPlane],
-          clipShadows: true,
-          side: THREE.DoubleSide,
-        }),
-        { color: '#a81e36', intensity: 0.38, power: 2.3, wrap: 0.46 }
-      ),
-      { tint: '#963448', mixFactor: 0.52, darken: 0.74 }
-    );
+    // WebGL2 Stencil-Buffer Solid Cross-Section Cap (renderOrder 9->10, flush with anatomical cutaway!)
+    this._setupStencilCap();
 
-    this.rootMesh = new THREE.Mesh(this.rootGeometry, this.rootMaterial);
-    this.rootMesh.castShadow = true;
-    this.rootMesh.receiveShadow = true;
-    this.group.add(this.rootMesh);
+    // Dual sagittal anatomical boundary curves (Dorsal arch + Ventral floor-to-tip contour)
+    this._dorsalPts = Array.from({ length: 7 }, () => new THREE.Vector3());
+    this._ventralPts = Array.from({ length: 6 }, () => new THREE.Vector3());
+    this._dorsalCurve = new THREE.CatmullRomCurve3(this._dorsalPts, false, 'centripetal', 0.5);
+    this._ventralCurve = new THREE.CatmullRomCurve3(this._ventralPts, false, 'centripetal', 0.5);
 
-    // WebGL2 Stencil-Buffer Solid Cross-Section Cap (runs at renderOrder 9->10)
-    this._setupStencilCap(muscleCapTex);
-
-    this._ctrlPts = [
-      new THREE.Vector3(),
-      new THREE.Vector3(),
-      new THREE.Vector3(),
-      new THREE.Vector3(),
-      new THREE.Vector3(),
-      new THREE.Vector3(),
-    ];
-    this._curve = new THREE.CatmullRomCurve3(this._ctrlPts, false, 'centripetal', 0.5);
-    this._pt = new THREE.Vector3();
-    this._tan = new THREE.Vector3();
-    this._up = new THREE.Vector3();
-    this._right = new THREE.Vector3(1, 0, 0);
+    this._dPt = new THREE.Vector3();
+    this._bPt = new THREE.Vector3();
+    this._mid = new THREE.Vector3();
+    this._halfH = new THREE.Vector3();
     this._lastSig = null;
 
     this.updatePose(
@@ -165,7 +127,7 @@ export class TongueMesh {
     );
   }
 
-  _setupStencilCap(muscleCapTex) {
+  _setupStencilCap() {
     this.stencilGroup = new THREE.Group();
 
     const baseStencilMat = {
@@ -192,25 +154,20 @@ export class TongueMesh {
       stencilZPass: THREE.DecrementWrapStencilOp,
     });
 
-    // Both main tongue body & genioglossus frenulum root contribute to one seamless muscle solid!
     const backMesh = new THREE.Mesh(this.geometry, backMat);
     const frontMesh = new THREE.Mesh(this.geometry, frontMat);
-    const rootBackMesh = new THREE.Mesh(this.rootGeometry, backMat);
-    const rootFrontMesh = new THREE.Mesh(this.rootGeometry, frontMat);
     backMesh.renderOrder = 9;
     frontMesh.renderOrder = 9;
-    rootBackMesh.renderOrder = 9;
-    rootFrontMesh.renderOrder = 9;
-    this.stencilGroup.add(backMesh, frontMesh, rootBackMesh, rootFrontMesh);
+    this.stencilGroup.add(backMesh, frontMesh);
     this.stencilGroup.visible = false;
     this.group.add(this.stencilGroup);
 
-    const capMat = new THREE.MeshStandardMaterial({
-      map: muscleCapTex.map,
-      normalMap: muscleCapTex.normalMap,
-      normalScale: new THREE.Vector2(0.75, 0.75),
+    this.capMat = new THREE.MeshStandardMaterial({
+      map: this._capTextures.sagittal.map,
+      normalMap: this._capTextures.sagittal.normalMap,
+      normalScale: new THREE.Vector2(0.95, 0.95),
       color: '#ffffff',
-      roughness: 0.56,
+      roughness: 0.52,
       metalness: 0.0,
       stencilWrite: true,
       stencilRef: 0,
@@ -220,22 +177,21 @@ export class TongueMesh {
       stencilZPass: THREE.ReplaceStencilOp,
       side: THREE.DoubleSide,
     });
-    this.capPlane = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 1.5), capMat);
+    // 1.4x1.4 plane calibrated 1:1 to TextureGenerator.createTongueMuscleCapTexture() chin/hyoid UVs
+    this.capPlane = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 1.4), this.capMat);
     this.capPlane.renderOrder = 10;
     this.capPlane.visible = false;
     this.group.add(this.capPlane);
   }
 
   /**
-   * Synchronizes multi-axis slicing on the tongue:
-   * - In Coronal (Depan) mode, slices the tongue cleanly with a striated genioglossus muscle stencil cap.
-   * - In Sagittal (Samping) mode, keeps the whole sculpted 3D tongue intact at standard midline cuts
-   *   and cleanly cross-sections it with the muscle cap when sliced deeper past midline.
+   * Synchronizes multi-axis slicing on the tongue flush with the rest of the anatomical cutaway head:
+   * - Samping (Sagittal): slices cleanly at the midline, displaying the radiating Genioglossus Fan
+   *   & Geniohyoid striated muscle cross-section on the cut face + 3D velvety half-tongue inside the arch!
+   * - Depan (Coronal): slices coronally with the symmetric bilateral Lingual Septum muscle cross-section!
    */
   setCutPlane(enabled, normal, constant, axis = 'sagittal', headOffsetY = 0.16) {
-    const sliceTongue = enabled && (axis !== 'sagittal' || constant < 0.02);
-
-    if (!sliceTongue) {
+    if (!enabled) {
       this.clipPlane.set(normal, 10.0);
       this.stencilGroup.visible = false;
       this.capPlane.visible = false;
@@ -246,16 +202,33 @@ export class TongueMesh {
     this.stencilGroup.visible = true;
     this.capPlane.visible = true;
 
+    // Select anatomically matching cross-section texture (Sagittal Genioglossus Fan vs Coronal Lingual Septum)
+    const texSet = axis === 'coronal' ? this._capTextures.coronal : this._capTextures.sagittal;
+    if (this.capMat.map !== texSet.map) {
+      this.capMat.map = texSet.map;
+      this.capMat.normalMap = texSet.normalMap;
+      this.capMat.needsUpdate = true;
+    }
+
+    // Keep chin/genioglossus fan aligned forward even when the user flips Sagittal left/right
+    if (axis === 'sagittal') {
+      const flipped = normal.x > 0;
+      texSet.map.repeat.x = flipped ? -1 : 1;
+      texSet.map.offset.x = flipped ? 1 : 0;
+      texSet.normalMap.repeat.x = flipped ? -1 : 1;
+      texSet.normalMap.offset.x = flipped ? 1 : 0;
+    }
+
     // Orient & position capPlane cleanly on the world clipping plane (converted to headGroup local coords)
     const capNormal = normal.clone().negate().normalize();
     this.capPlane.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), capNormal);
 
-    // Closest point on world plane to the tongue center (0, headOffsetY - 0.04, 0.22)
-    const refWorld = new THREE.Vector3(0, headOffsetY - 0.04, 0.22);
+    // Exact calibrated reference center matching TextureGenerator.createTongueMuscleCapTexture()
+    const refWorld = new THREE.Vector3(0, headOffsetY - 0.04, 0.18);
     const coplanarWorld = new THREE.Vector3();
     this.clipPlane.projectPoint(refWorld, coplanarWorld);
-    // Offset slightly inward by 0.001 to avoid z-fighting, and subtract headGroup world Y offset
-    coplanarWorld.addScaledVector(normal, 0.001);
+    // Offset 0.0005 inward (closer to camera than mucosa 0.0012 so tongue cap renders cleanly on top with zero z-fighting!)
+    coplanarWorld.addScaledVector(normal, 0.0005);
     this.capPlane.position.set(coplanarWorld.x, coplanarWorld.y - headOffsetY, coplanarWorld.z);
   }
 
@@ -279,7 +252,7 @@ export class TongueMesh {
       }
     }
 
-    // Outward-facing CCW winding: (d - a) x (b - a) points strictly OUTWARD so tongue is 100% solid & opaque!
+    // Outward-facing CCW winding everywhere: (d - a) x (b - a) points strictly OUTWARD!
     for (let iv = 0; iv < SEGMENTS_V; iv++) {
       for (let iu = 0; iu < SEGMENTS_U; iu++) {
         const a = iv * (SEGMENTS_U + 1) + iu;
@@ -298,116 +271,9 @@ export class TongueMesh {
     return geo;
   }
 
-  /**
-   * Builds a watertight vertical muscular loft (genioglossus base + anterior lingual frenulum web)
-   * connecting the underside of the tongue seamlessly down into the concave floor of mouth.
-   * Rows iv = 0..ROOT_SEG_V run from bottom floor-of-mouth pole (iv=0) up to tongue ventral core (iv=ROOT_SEG_V).
-   */
-  _createRootFrenulumGeometry() {
-    const vertCount = (ROOT_SEG_V + 1) * (ROOT_SEG_U + 1);
-    const positions = new Float32Array(vertCount * 3);
-    const indices = [];
-
-    for (let iv = 0; iv < ROOT_SEG_V; iv++) {
-      for (let iu = 0; iu < ROOT_SEG_U; iu++) {
-        const a = iv * (ROOT_SEG_U + 1) + iu;
-        const b = (iv + 1) * (ROOT_SEG_U + 1) + iu;
-        const c = (iv + 1) * (ROOT_SEG_U + 1) + (iu + 1);
-        const d = iv * (ROOT_SEG_U + 1) + (iu + 1);
-        // Outward-facing CCW winding for vertical column (iv goes bottom->top, iu goes around perimeter)
-        indices.push(a, d, b);
-        indices.push(b, d, c);
-      }
-    }
-
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-    geo.setIndex(indices);
-    return geo;
-  }
-
-  _updateRootFrenulum(jawDrop, backZ, tipZ, throatRetract) {
-    const posAttr = this.rootGeometry.attributes.position;
-    const arr = posAttr.array;
-
-    // Sample 3 key anchor stations along the tongue underside (posterior root, mid body, sublingual frenulum)
-    const pBack = new THREE.Vector3();
-    const pMid = new THREE.Vector3();
-    const pFront = new THREE.Vector3();
-    this._curve.getPoint(0.22, pBack);
-    this._curve.getPoint(0.46, pMid);
-    this._curve.getPoint(0.68, pFront);
-
-    // Bottom anchor embedded smoothly inside VocalTract's concave floor_of_mouth
-    const floorYBase = -0.244 - jawDrop * 0.44;
-    const botZMin = -0.045 + backZ * 0.14 - throatRetract * 0.02;
-    const botZMax = 0.365 + tipZ * 0.07;
-
-    // Top anchor tucked cleanly inside the tongue ventral belly
-    const topZMin = pBack.z + 0.025;
-    const topZMax = pFront.z + 0.005;
-
-    for (let iv = 0; iv <= ROOT_SEG_V; iv++) {
-      const h = iv / ROOT_SEG_V; // 0 = bottom floor pole, 1 = top tongue belly pole
-
-      // Watertight cap closure at very bottom (iv=0) and very top (iv=ROOT_SEG_V)
-      const capScale =
-        iv === 0 || iv === ROOT_SEG_V
-          ? 0.0
-          : iv === 1 || iv === ROOT_SEG_V - 1
-            ? 0.76
-            : 1.0;
-
-      // Soft organic concave hour-glass / crescent curve so the anterior lingual frenulum arches inward
-      // naturally under the lifted blade instead of forming a straight polygonal fin!
-      const concaveMid = Math.sin(h * Math.PI);
-      const waist = (1.0 - 0.18 * concaveMid) * capScale;
-
-      const zBack = THREE.MathUtils.lerp(botZMin, topZMin, h) + 0.015 * concaveMid;
-      const zFront = THREE.MathUtils.lerp(botZMax, topZMax, h) - 0.052 * concaveMid;
-      const zCenter = (zBack + zFront) * 0.5;
-      const zHalf = Math.max(0.02, (zFront - zBack) * 0.5) * capScale;
-
-      for (let iu = 0; iu <= ROOT_SEG_U; iu++) {
-        // Angle around perimeter in XZ plane: theta=0 -> +Z (anterior frenulum), theta=PI -> -Z (posterior root)
-        const theta = (iu / ROOT_SEG_U) * Math.PI * 2.0;
-        const cosT = Math.cos(theta); // +1 front, -1 back
-        const sinT = Math.sin(theta); // +1 right (+X), -1 left (-X)
-
-        const z = zCenter + cosT * zHalf;
-        // Normalized front-ness along the root [0 = back, 1 = front frenulum web]
-        const frontFrac = THREE.MathUtils.clamp((cosT + 1.0) * 0.5, 0.0, 1.0);
-
-        // Organic teardrop footprint: broad muscular genioglossus base posteriorly (~0.138 wide),
-        // tapering smoothly into a delicate curved lingual frenulum web (~0.014 wide) anteriorly!
-        const frenulumPinch = 1.0 - 0.90 * Math.pow(frontFrac, 1.45);
-        const halfW = 0.138 * frenulumPinch * waist;
-        const x = sinT * halfW;
-
-        // Interpolate top Y along the tongue's actual articulated underside at this frontFrac
-        const topY =
-          frontFrac < 0.5
-            ? THREE.MathUtils.lerp(pBack.y - 0.010, pMid.y - 0.012, frontFrac * 2.0)
-            : THREE.MathUtils.lerp(pMid.y - 0.012, pFront.y - 0.008, (frontFrac - 0.5) * 2.0);
-
-        // Floor slopes gently higher anteriorly behind lower incisors, deeper posteriorly toward hyoid
-        const botY = floorYBase + frontFrac * 0.044;
-        const y = THREE.MathUtils.lerp(botY, topY, h);
-
-        const idx = (iv * (ROOT_SEG_U + 1) + iu) * 3;
-        arr[idx] = x;
-        arr[idx + 1] = y;
-        arr[idx + 2] = z;
-      }
-    }
-
-    posAttr.needsUpdate = true;
-    this.rootGeometry.computeVertexNormals();
-  }
-
   updatePose(pose, time = 0, audioLevel = 0) {
     // Cheap transform-level micro-breathing (zero vertex rebuild cost when idle!)
-    this.group.position.y = Math.sin(time * 1.8) * 0.002;
+    this.group.position.y = Math.sin(time * 1.8) * 0.0018;
 
     const trill =
       pose.curl > 0.5 ? Math.sin(time * 28.0) * 0.012 * (0.35 + audioLevel * 1.2) : 0;
@@ -423,172 +289,194 @@ export class TongueMesh {
     const tipZ = pose.tipZ || 0;
     const throatRetract = pose.throatZone === 1 ? (pose.throatPinch || 0) : 0;
 
-    // Muscular Hydrostat volume conservation:
-    // Protruding forward elongates & subtly thins the body; retracting backward compresses & domes it!
+    // Muscular Hydrostat volume conservation
     const stretch = THREE.MathUtils.clamp(
-      tipZ * 0.68 - backZ * 0.52 + throatRetract * 0.35,
+      tipZ * 0.65 - backZ * 0.50 + throatRetract * 0.35,
       -0.42,
       0.52
     );
-    const hydroWidth = 1.0 - stretch * 0.10;
-    const hydroHeight = 1.0 - stretch * 0.13;
-    const backBulge = Math.max(0.0, -backZ * 0.55 + throatRetract * 0.65);
+    const hydroWidth = 1.0 - stretch * 0.09;
+    const backBulge = Math.max(0.0, -backZ * 0.50 + throatRetract * 0.60);
 
-    // 6-point Catmull-Rom spine calibrated 1:1 to Class I MRI dental arch, palate vault & epiglottis vallecula
-    this._ctrlPts[0].set(0, -0.35, -0.095 - throatRetract * 0.068);
-    this._ctrlPts[1].set(
+    // ---- 1. DORSAL + POSTERIOR PHARYNGEAL ARCH CONTOUR (7 MRI-calibrated stations) ----
+    // Vallecula / Epiglottis base -> vertical pharyngeal root -> full rounded dome -> plump tip!
+    const d0Y = -0.335;
+    const d0Z = -0.135 - throatRetract * 0.062;
+    this._dorsalPts[0].set(0, d0Y, d0Z);
+    this._dorsalPts[1].set(
       0,
-      -0.155 + pose.backY * 0.44,
-      -0.105 + backZ * 0.72 - throatRetract * 0.058
+      -0.135 + pose.backY * 0.28,
+      -0.168 + backZ * 0.64 - throatRetract * 0.072 - backBulge * 0.015
     );
-    this._ctrlPts[2].set(
+    this._dorsalPts[2].set(
       0,
-      0.015 + pose.backY * 0.78,
-      -0.018 + backZ * 0.84
+      0.098 + pose.backY * 0.80 + backBulge * 0.018,
+      -0.078 + backZ * 0.80 - throatRetract * 0.035
     );
-    this._ctrlPts[3].set(
+    this._dorsalPts[3].set(
       0,
-      0.038 + pose.midY * 0.78 - jawDrop * 0.26,
-      0.175 + backZ * 0.20
+      0.145 + pose.midY * 0.74 - jawDrop * 0.24,
+      0.145 + backZ * 0.20
     );
-    this._ctrlPts[4].set(
+    this._dorsalPts[4].set(
       0,
-      0.012 + pose.bladeY * 0.73 - jawDrop * 0.34 + trill * 0.5,
-      0.382 + tipZ * 0.30
+      0.102 + pose.bladeY * 0.76 - jawDrop * 0.30 + trill * 0.45,
+      0.362 + tipZ * 0.34
     );
-    this._ctrlPts[5].set(
-      0,
-      -0.018 + pose.tipY * 0.85 + pose.curl * 0.045 - jawDrop * 0.22 + trill,
-      0.578 + tipZ * 0.78 - pose.curl * 0.035
+    const d5Y = 0.044 + pose.tipY * 0.78 + pose.bladeY * 0.16 + pose.curl * 0.032 - jawDrop * 0.24 + trill * 0.8;
+    const d5Z = 0.520 + tipZ * 0.70 - pose.curl * 0.020;
+    this._dorsalPts[5].set(0, d5Y, d5Z);
+
+    const tipTopY = 0.004 + pose.tipY * 0.86 + pose.curl * 0.048 - jawDrop * 0.20 + trill;
+    const tipTopZ = 0.586 + tipZ * 0.80 - pose.curl * 0.032;
+    this._dorsalPts[6].set(0, tipTopY, tipTopZ);
+
+    // ---- 2. VENTRAL FLOOR-TO-SUBLINGUAL CONTOUR (6 MRI-calibrated stations) ----
+    // Anchored solidly along the floor of mouth from Hyoid -> Geniohyoid -> Inner Chin,
+    // then curving upward gracefully ONLY under the free anterior blade & rounded tip!
+    this._ventralPts[0].set(0, d0Y, d0Z);
+    this._ventralPts[1].set(0, -0.292 - jawDrop * 0.22, 0.025 + backZ * 0.12);
+    this._ventralPts[2].set(0, -0.248 - jawDrop * 0.40, 0.225 + backZ * 0.06);
+    this._ventralPts[3].set(0, -0.212 - jawDrop * 0.46, 0.392 + tipZ * 0.07);
+
+    // Smooth curved anatomical sublingual recess under the free anterior blade
+    // Creates a natural S-curved underside behind the lower incisors when the tip lifts (ت/د/ط/ن/ل)!
+    const sublingualY = Math.min(
+      d5Y - 0.062,
+      THREE.MathUtils.lerp(-0.155 - jawDrop * 0.38, d5Y - 0.072, 0.34)
     );
+    this._ventralPts[4].set(0, sublingualY, 0.495 + tipZ * 0.44);
+
+    // Soft fleshy underside of apex just behind the rounded tip semicircle
+    this._ventralPts[5].set(0, tipTopY - 0.044, tipTopZ - 0.022);
 
     const posAttr = this.geometry.attributes.position;
     const arr = posAttr.array;
 
+    // Last 5 rings form a smooth hemispherical rounded human tongue apex (zero sharp needle pinch!)
+    const TIP_ROUND_START = 0.915;
+
     for (let iv = 0; iv <= SEGMENTS_V; iv++) {
       const v = iv / SEGMENTS_V;
 
-      this._curve.getPoint(v, this._pt);
-      this._curve.getTangent(v, this._tan).normalize();
-
-      this._up.crossVectors(this._tan, this._right).normalize();
-      if (this._up.y < 0 && v > 0.22) {
-        this._up.negate();
+      let vSample = v;
+      let tipRoundCos = 1.0;
+      let tipAdvance = 0.0;
+      if (v > TIP_ROUND_START) {
+        const tr = (v - TIP_ROUND_START) / (1.0 - TIP_ROUND_START); // 0..1 across rounded apex cap
+        vSample = TIP_ROUND_START + (1.0 - TIP_ROUND_START) * Math.sin(tr * Math.PI * 0.5) * 0.75;
+        tipRoundCos = iv === SEGMENTS_V ? 0.0 : Math.cos(tr * Math.PI * 0.5);
+        tipAdvance = Math.sin(tr * Math.PI * 0.5) * 0.020;
       }
 
-      // Watertight pole closure at v=0 & v=1 + soft rounded fleshy human apex (never sharp/pointy!)
-      const widthTipCap =
+      this._dorsalCurve.getPoint(vSample, this._dPt);
+      this._ventralCurve.getPoint(vSample, this._bPt);
+
+      // Center & half-span vector between dorsal arch and ventral floor
+      this._mid.addVectors(this._dPt, this._bPt).multiplyScalar(0.5);
+      this._halfH.subVectors(this._dPt, this._bPt).multiplyScalar(0.5);
+
+      // Apply smooth semicircular apex rounding at the very front
+      this._mid.z += tipAdvance;
+      this._halfH.multiplyScalar(tipRoundCos);
+
+      // Ensure watertight pole closure at vallecula (iv = 0) and tip (iv = SEGMENTS_V)
+      const rootCap = iv === 0 ? 0.0 : Math.pow(Math.min(1.0, v * 5.2), 0.45);
+      const tipWidthCap =
         iv === SEGMENTS_V
           ? 0.0
-          : Math.pow(Math.max(0.0, 1.0 - Math.pow(v, 7.2)), 0.38);
-      const heightTipCap =
-        iv === SEGMENTS_V
-          ? 0.0
-          : Math.pow(Math.max(0.0, 1.0 - Math.pow(v, 7.0)), 0.42);
-      const baseTaper = iv === 0 ? 0.0 : Math.pow(Math.min(1.0, v * 4.8), 0.46);
+          : Math.pow(Math.max(0.0, 1.0 - Math.pow(v, 6.8)), 0.42);
 
-      // Lateral spread (Hafatul Lisan reaches inner upper molars at |X|=0.25..0.34 on Dhad!)
-      const sideEnvelope = Math.sin(THREE.MathUtils.clamp((v - 0.16) / 0.74, 0, 1) * Math.PI);
-      const rootBulgeEnv = Math.sin(THREE.MathUtils.clamp(v / 0.55, 0, 1) * Math.PI);
+      // Lateral spread (Hafatul Lisan reaches inner upper molars on Dhad!)
+      const sideEnvelope = Math.sin(THREE.MathUtils.clamp((v - 0.14) / 0.76, 0, 1) * Math.PI);
+      const rootBulgeEnv = Math.sin(THREE.MathUtils.clamp(v / 0.52, 0, 1) * Math.PI);
 
-      // Broad natural human tongue width profile (fuller across mid-body & blade, gently curved apex)
-      const bodyWidthCurve = 1.0 - 0.30 * Math.pow(v, 2.05) + 0.06 * Math.sin(v * Math.PI);
+      // Broad natural horseshoe width filling inner dental arch snugly
+      const archWidthCurve = 1.0 - 0.28 * Math.pow(v, 2.0) + 0.07 * Math.sin(v * Math.PI);
       const halfWidth =
-        (0.232 * baseTaper * bodyWidthCurve * hydroWidth +
-          pose.sideLift * 0.132 * sideEnvelope +
-          backBulge * 0.022 * rootBulgeEnv) *
-        widthTipCap;
-
-      // Real human tongue is thick muscularly in posterior/mid body, thinning gracefully to a soft rounded cushion tip (~6mm)!
-      const bodyHeightCurve = 1.0 - 0.62 * Math.pow(v, 1.12);
-      const halfHeight =
-        ((0.140 * bodyHeightCurve + 0.026) * hydroHeight +
+        (0.242 * rootCap * archWidthCurve * hydroWidth +
+          pose.sideLift * 0.128 * sideEnvelope +
           backBulge * 0.020 * rootBulgeEnv) *
-        heightTipCap *
-        baseTaper;
+        tipWidthCap;
 
-      // Anterior ventral undercut (under the free blade v > 0.64, tongue tapers flatter underneath!)
-      const bladeUndercut = THREE.MathUtils.smoothstep(v, 0.62, 0.94);
+      // Free anterior blade zone (v > 0.68)
+      const freeBlade = THREE.MathUtils.smoothstep(v, 0.66, 0.94);
 
       for (let iu = 0; iu <= SEGMENTS_U; iu++) {
         const u = iu / SEGMENTS_U;
-        // UV-aligned angle: u=0.0/1.0 -> -PI/2 (ventral midline seam), u=0.5 -> +PI/2 (EXACT top dorsal midline!)
+        // UV-aligned angle: u=0.0/1.0 -> -PI/2 (ventral floor midline), u=0.5 -> +PI/2 (EXACT top dorsal midline!)
         const theta = u * Math.PI * 2.0 - Math.PI * 0.5;
         const cosT = Math.cos(theta); // +1 right (+X), -1 left (-X)
-        const sinT = Math.sin(theta); // +1 dorsal top, -1 ventral bottom
-
-        // Anatomical D-profile superellipse: broader, softly flat-arched dorsal table + gentle thin lateral rims
+        const sinT = Math.sin(theta); // +1 dorsal top, -1 ventral floor
         const absCos = Math.abs(cosT);
-        const dorsalWeight = Math.max(0.0, sinT);
-        const marginBroaden = 1.0 + 0.10 * dorsalWeight * Math.pow(absCos, 0.7) * (1.0 - 0.4 * bladeUndercut);
 
-        // Subtle natural dental impression scalloping along the lateral margins of mid-body
+        // Lateral width tapers slightly inward at the deep ventral floor so muscle nests cleanly inside mandible!
+        const ventralMandibleTuck = sinT < 0 ? 1.0 - 0.30 * Math.pow(-sinT, 1.35) * (1.0 - 0.4 * freeBlade) : 1.0;
+        const dorsalBroaden = sinT > 0 ? 1.0 + 0.08 * sinT * Math.pow(absCos, 0.7) : 1.0;
+        // Subtle organic dental margin scalloping along lateral body
         const marginScallop =
           1.0 +
-          0.014 *
-            Math.sin(v * 26.0) *
+          0.012 *
+            Math.sin(v * 24.0) *
             Math.pow(absCos, 4.0) *
             sideEnvelope *
             (1.0 - Math.abs(sinT));
 
-        let localX = Math.sign(cosT) * Math.pow(absCos, 0.90) * halfWidth * marginBroaden * marginScallop;
-        let localUp = sinT * halfHeight;
+        let localX =
+          Math.sign(cosT) *
+          Math.pow(absCos, 0.88) *
+          halfWidth *
+          ventralMandibleTuck *
+          dorsalBroaden *
+          marginScallop;
 
-        if (sinT < 0) {
-          // Ventral underside: fleshy genioglossus belly in rear/mid body, clean thin undercut under free blade & tip
-          const belly =
-            (0.76 + 0.30 * Math.sin(THREE.MathUtils.clamp((v - 0.06) / 0.62, 0, 1) * Math.PI)) *
-            (1.0 - 0.46 * bladeUndercut);
-          localUp *= belly;
-        } else {
-          // Authentic gently flattened dorsal table (replaces round cylindrical sausage profile!)
-          const flatTable = 0.80 + 0.22 * Math.cos(absCos * Math.PI * 0.5);
-          // Slight beveling down toward the thin lateral margins for organic silhouette
-          const rimThin = 1.0 - 0.14 * Math.pow(absCos, 2.2) * (0.4 + 0.6 * bladeUndercut);
-          localUp *= flatTable * rimThin;
+        // Smooth superellipse dorsal profile (broad gently-arched table, NOT a narrow semicircle)
+        let hFactor = sinT;
+        if (sinT > 0) {
+          hFactor = Math.pow(sinT, 0.84);
+        } else if (sinT < 0) {
+          hFactor = -Math.pow(-sinT, 0.92);
         }
 
-        // Authentic median dorsal sulcus (runs v = 0.26..0.95) + deeper sibilant groove (Sin, Shad, Zay)
-        if (sinT > 0.08 && v > 0.24 && v < 0.97) {
+        let wx = this._mid.x + localX;
+        let wy = this._mid.y + this._halfH.y * hFactor;
+        let wz = this._mid.z + this._halfH.z * hFactor;
+
+        // Median dorsal sulcus (u = 0.50) + deep sibilant U-groove on Sin / Shad / Zay
+        if (sinT > 0.12 && v > 0.24 && v < 0.95) {
           const sulcusEnv =
             THREE.MathUtils.smoothstep(v, 0.24, 0.38) *
-            (1.0 - THREE.MathUtils.smoothstep(v, 0.88, 0.97));
-          const centerFactor = Math.exp(-Math.pow(cosT * 3.1, 2.0));
-          const grooveDepth = (0.022 * sulcusEnv + pose.groove * 0.056 * sideEnvelope) * sinT;
-          localUp -= centerFactor * grooveDepth;
+            (1.0 - THREE.MathUtils.smoothstep(v, 0.86, 0.95));
+          const centerFactor = Math.exp(-Math.pow(cosT * 3.0, 2.0));
+          const grooveDepth = (0.020 * sulcusEnv + pose.groove * 0.064 * sideEnvelope) * sinT;
+          wy -= centerFactor * grooveDepth;
         }
 
-        // Lateral margin elevation calibrated flush to inner upper molar cusps (Y=0.13..0.18 on Dhad!)
-        if (pose.sideLift > 0.01) {
-          const edgeFactor = Math.pow(absCos, 2.0);
-          localUp += edgeFactor * pose.sideLift * 0.076 * sideEnvelope;
+        // Lateral margin elevation flush to inner upper molar cusps (Hafatul Lisan on Dhad / Lam!)
+        if (pose.sideLift > 0.01 && sinT > -0.1) {
+          const edgeFactor = Math.pow(absCos, 1.9);
+          wy += edgeFactor * pose.sideLift * 0.072 * sideEnvelope;
         }
 
         // Subtle apex curl for Ra'
         if (pose.curl > 0.01 && v > 0.78) {
           const tipFactor = (v - 0.78) / 0.22;
-          localUp += tipFactor * tipFactor * pose.curl * 0.036;
+          wy += tipFactor * tipFactor * pose.curl * 0.032;
         }
 
-        let wx = this._pt.x + localX;
-        let wy = this._pt.y + this._up.y * localUp;
-        let wz = this._pt.z + this._up.z * localUp;
-
         // Soft-tissue Palate Vault Contact Squish:
-        // When dorsal tissue presses into the hard/soft palate, smoothly flatten flush against the vault
-        // and displace subtly outward laterally instead of poking through the roof of the mouth!
+        // Conforms dorsal mucosa smoothly flush against hard/soft palate without poking through roof!
         if (sinT > 0.05 && wz > -0.26 && wz < 0.62) {
           const ceilingY = evalPalateCeilingY(wx, wz) - 0.003;
-          const cushion = 0.016;
+          const cushion = 0.018;
           if (wy > ceilingY - cushion) {
             const pen = wy - (ceilingY - cushion);
-            // Smooth asymptotic saturation (never exceeds ceilingY)
             const compressed = (cushion * pen) / (cushion + pen);
             const newY = ceilingY - cushion + compressed;
             const squishDelta = wy - newY;
             wy = newY;
             if (squishDelta > 0.0005) {
-              wx += Math.sign(wx) * squishDelta * 0.28 * Math.pow(absCos, 0.6);
+              wx += Math.sign(wx) * squishDelta * 0.26 * Math.pow(absCos, 0.6);
             }
           }
         }
@@ -602,10 +490,6 @@ export class TongueMesh {
 
     posAttr.needsUpdate = true;
     this.geometry.computeVertexNormals();
-
-    // Sync ventral genioglossus base & lingual frenulum seamlessly to the updated tongue spine!
-    this._updateRootFrenulum(jawDrop, backZ, tipZ, throatRetract);
-
     return true;
   }
 }
