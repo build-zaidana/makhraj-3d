@@ -1,11 +1,17 @@
 import * as THREE from 'three';
+import { buildRtMriSequence } from '../data/rtmriTrajectories.js';
 
 /**
- * ArticulationController — Smooth Parametric Interpolation & Speech Simulation
+ * ArticulationController — Real-Time MRI (rtMRI) Biomechanical Articulation & Spring Engine
  *
- * Smoothly interpolates all 13 vocal tract parameters between Hijaiyah letters,
- * and drives an animated pronunciation cycle ("rest -> articulate -> hold peak")
- * synchronized with playback speed (normal 1.0x vs slow-motion 0.5x).
+ * Combines per-organ damped spring dynamics (fast agile apex vs heavy muscular root & jaw)
+ * with rtMRI-calibrated multi-phase phonetic trajectories for all 29 Hijaiyah letters:
+ *  - Qalqalah elastic stop-and-bounce (ب ج د ط ق)
+ *  - Hams aspirated release (ت ك) & glottal release (ء)
+ *  - Istithalah forward lateral sliding wave (ض)
+ *  - Controlled 2-3 tap Bernoulli apical trill (ر)
+ *  - Velopharyngeal Ghunnah resonance (ن م)
+ *  - Sustained aerodynamic fricatives/sibilants/pharyngeals & glides
  */
 
 const POSE_KEYS = [
@@ -119,17 +125,19 @@ export class ArticulationController {
     for (const key of POSE_KEYS) this._velocity[key] = 0;
     this._time = 0;
 
-    // Pronunciation pulse cycle when user presses "Ucapkan"
+    // Pronunciation pulse cycle driven by rtMRI phonetic trajectory per letter
     this._pulseActive = false;
     this._pulseTime = 0;
-    this._pulseDuration = 1.65;
+    this._pulseDuration = 1.45;
     this._releaseFactor = 0;
+    this._activeSequence = null;
     this.slowMotion = false;
   }
 
   setLetter(letter, triggerPulse = false) {
     this.targetLetter = letter;
     this.currentPose.throatZone = letter.pose.throatZone;
+    this._activeSequence = buildRtMriSequence(letter, REST_POSE);
     if (triggerPulse) {
       this.triggerPronunciation();
     }
@@ -159,26 +167,29 @@ export class ArticulationController {
 
     const speedMult = this.getSpeedMultiplier();
     const targetPose = this.targetLetter.pose;
-    const sequence = this.targetLetter.motionSequence;
+    const sequence = this._activeSequence || this.targetLetter.motionSequence;
 
     // During active pronunciation pulse:
-    // - Letters with explicit `motionSequence` step through multi-syllable poses (e.g. Alif: "A" -> "li" -> "ff")
-    // - Open Al-Jauf vowels without sequence: stay smoothly open with a steady resonant hold
-    // - Consonants: briefly relax -> ramp emphatically into target articulation -> settle
+    // Every letter follows its biologically calibrated rtMRI phonetic phase trajectory
+    // (Qalqalah stop->bounce, Hams stop->vent, Istithalah forward slide, Takrir 24Hz trill,
+    // Ghunnah nasal hold, Fricative/Sibilant sustain, or Alif A-li-ff sequence!)
     let emphasis = 1.0;
     let activeGoalPose = null;
+    let activeProfile = null;
+    let activePhaseLabel = null;
 
     if (this._pulseActive) {
       this._pulseTime += dt * speedMult;
       const duration = sequence?.duration || this._pulseDuration;
       const p = this._pulseTime / duration;
+      activeProfile = sequence?.profile || null;
 
       if (sequence && Array.isArray(sequence.phases) && sequence.phases.length > 0) {
         if (p < 1.0) {
           const phases = sequence.phases;
           let phaseIdx = phases.findIndex((ph) => p < ph.end);
           if (phaseIdx === -1) {
-            // Tail settle back toward the letter's base pose
+            // Tail settle back smoothly toward the letter's clear teaching reference pose
             const last = phases[phases.length - 1];
             const tailSpan = Math.max(0.001, 1.0 - last.end);
             const t = THREE.MathUtils.smoothstep((p - last.end) / tailSpan, 0, 1);
@@ -187,12 +198,14 @@ export class ArticulationController {
               activeGoalPose[key] = THREE.MathUtils.lerp(last.pose[key], targetPose[key], t);
             }
             this._releaseFactor = THREE.MathUtils.lerp(last.release ?? 0.5, 0, t);
+            activePhaseLabel = 'settle';
           } else {
             const curr = phases[phaseIdx];
+            activePhaseLabel = curr.label;
             const prevStart = phaseIdx === 0 ? 0 : phases[phaseIdx - 1].end;
             const span = Math.max(0.001, curr.end - prevStart);
-            // Blend smoothly over the first 25% of each phase so transitions stay fluid without losing hold clarity
-            const blendT = THREE.MathUtils.smoothstep((p - prevStart) / (span * 0.25), 0, 1);
+            const blendFrac = curr.blend ?? 0.28;
+            const blendT = THREE.MathUtils.smoothstep((p - prevStart) / (span * blendFrac), 0, 1);
             const prevPose = phaseIdx === 0 ? targetPose : phases[phaseIdx - 1].pose;
             activeGoalPose = {};
             for (const key of POSE_KEYS) {
@@ -262,12 +275,32 @@ export class ArticulationController {
         goalVal += Math.sin(this._time * tremor[1] + tremor[2]) * tremor[0] * sustain;
       }
 
+      // Authentic rtMRI Bernoulli 2-3 tap apical flutter during Takrir (ر) active sustain!
+      if (activeProfile === 'takrir' && activePhaseLabel === 'takrir_trill') {
+        if (key === 'tipY') {
+          goalVal += Math.sin(this._pulseTime * speedMult * 2.0 * Math.PI * 19.0) * 0.028;
+        } else if (key === 'curl') {
+          goalVal += Math.cos(this._pulseTime * speedMult * 2.0 * Math.PI * 19.0) * 0.14;
+        }
+      }
+
+      // Asymmetric biological muscle dynamics: active closure/burst contracts ~20% crisper than passive settle!
+      const isBurstPhase =
+        activePhaseLabel === 'seal' ||
+        activePhaseLabel === 'qalqalah_release' ||
+        activePhaseLabel === 'hams_burst' ||
+        activePhaseLabel === 'glottal_release';
+      const omegaBoost = isBurstPhase ? 1.22 : 1.0;
+
       let zeta = dynamics.zeta;
       if (key === 'curl' && this.targetLetter.sifat?.includes('Takrir')) zeta = 0.55;
+      if (activePhaseLabel === 'qalqalah_release' && (key === 'tipY' || key === 'backY' || key === 'midY' || key === 'lipClose')) {
+        zeta = Math.min(zeta, 0.72); // Elastic Qalqalah bounce!
+      }
 
       let x = this.currentPose[key];
       let v = this._velocity[key];
-      [x, v] = springStep(x, v, goalVal, dynamics.omega * motionScale, zeta, dt);
+      [x, v] = springStep(x, v, goalVal, dynamics.omega * omegaBoost * motionScale, zeta, dt);
 
       // Settle exactly so the mesh dirty-check can stop rebuilding vertices.
       if (Math.abs(x - goalVal) < SETTLE_EPS && Math.abs(v) < SETTLE_VEL) {

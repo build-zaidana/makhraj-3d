@@ -422,6 +422,13 @@ export class TongueMesh {
     const tipZ = pose.tipZ || 0;
     const throatRetract = pose.throatZone === 1 ? (pose.throatPinch || 0) : 0;
 
+    // Soft-tissue palate ceiling guards (prevents bone overshoot through hard/soft palate at peak rtMRI seal!)
+    const softCap = (val, maxVal) => {
+      if (val <= maxVal - 0.025) return val;
+      const pen = val - (maxVal - 0.025);
+      return maxVal - 0.025 + (0.025 * pen) / (0.025 + pen);
+    };
+
     // Target displacements for the 6 MRI spine bones (calibrated 1:1 from closed-jaw BodyParts3D MRI rest pose)
     const offsets = [
       // 0: Root (vallecula / floor anchor)
@@ -431,27 +438,27 @@ export class TongueMesh {
       },
       // 1: Back / Aqshal Lisan (velar & uvular closure on Qaf / Kaf / Kha / Ghain)
       {
-        dy: -0.020 + pose.backY * 0.80 - openDrop * 0.18,
+        dy: softCap(-0.020 + pose.backY * 0.80 - openDrop * 0.18, 0.145),
         dz: backZ * 0.72 - throatRetract * 0.072,
       },
       // 2: Mid / Wasathul Lisan (hard palate arch on Jim / Syin / Ya, relaxed floor on Alif)
       {
-        dy: -0.052 + pose.midY * 0.68 - openDrop * 0.42,
+        dy: softCap(-0.052 + pose.midY * 0.68 - openDrop * 0.42, 0.115),
         dz: backZ * 0.26,
       },
       // 3: Blade / Lamina
       {
-        dy: -0.052 + pose.bladeY * 0.66 - openDrop * 0.46 + trill * 0.35,
+        dy: softCap(-0.052 + pose.bladeY * 0.66 - openDrop * 0.46 + trill * 0.35, 0.120),
         dz: tipZ * 0.26,
       },
       // 4: Sub-tip flexible anterior ribbon
       {
-        dy: -0.036 + pose.tipY * 0.64 + pose.bladeY * 0.18 - openDrop * 0.42 + trill * 0.75,
+        dy: softCap(-0.036 + pose.tipY * 0.64 + pose.bladeY * 0.18 - openDrop * 0.42 + trill * 0.75, 0.145),
         dz: -0.014 + tipZ * 0.48 - pose.curl * 0.015,
       },
       // 5: Tip / Tharful Lisan (alveolar ridge on Ta/Dal/Tha/Nun/Lam/Ra, interdental on Tsa/Dzal/Zha)
       {
-        dy: -0.022 + pose.tipY * 0.82 + pose.curl * 0.032 - openDrop * 0.34 + trill,
+        dy: softCap(-0.022 + pose.tipY * 0.82 + pose.curl * 0.032 - openDrop * 0.34 + trill, 0.175),
         dz: -0.026 + tipZ * 0.60 - pose.curl * 0.022,
       },
     ];
