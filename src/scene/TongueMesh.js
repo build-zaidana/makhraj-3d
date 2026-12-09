@@ -116,7 +116,7 @@ export class TongueMesh {
   _loadMRITongueGLB() {
     const loader = new GLTFLoader();
     loader.load(
-      './models/tongue_1to1.glb?v=4',
+      './models/tongue_1to1.glb?v=5',
       (gltf) => {
         let srcGeo = null;
         gltf.scene.traverse((child) => {
@@ -170,19 +170,19 @@ export class TongueMesh {
         rawW[b] = Math.exp(-(dz * dz + dy * dy) / (2.0 * sigma * sigma));
       }
 
-      // Weld the central-ventral muscular root smoothly to Bone 6 (tongue_floor_anchor)
-      // while letting the sleeker lateral underside & free anterior blade flex organically!
+      // Gently anchor the UNIFORM ventral bottom across X to Bone 6 (tongue_floor_anchor)
+      // (uniform across X prevents any central V-beak from poking through floor_of_mouth in Depan slice!)
       const floorZEnv =
-        THREE.MathUtils.smoothstep(z, -0.08, 0.06) *
-        (1.0 - THREE.MathUtils.smoothstep(z, 0.30, 0.46));
-      const floorYEnv = THREE.MathUtils.smoothstep(-y, 0.07, 0.19);
-      const floorXEnv = 1.0 - THREE.MathUtils.smoothstep(Math.abs(x), 0.10, 0.22);
-      const floorAnchor = floorZEnv * floorYEnv * (0.45 + 0.55 * floorXEnv);
+        THREE.MathUtils.smoothstep(z, -0.06, 0.06) *
+        (1.0 - THREE.MathUtils.smoothstep(z, 0.30, 0.44));
+      const floorYEnv = THREE.MathUtils.smoothstep(-y, 0.08, 0.18);
+      const floorAnchor = floorZEnv * floorYEnv;
 
       if (floorAnchor > 0.001) {
-        // Blend smoothly up to 96% floor-weld right at the lowest ventral rim!
+        // Gentle 58% max floor coupling so the tongue rests cleanly on floor_of_mouth
+        // without tearing downward into a point when the dorsal arch lifts on Dhad/Qaf!
         const spineSum = rawW[0] + rawW[1] + rawW[2] + rawW[3] + rawW[4] + rawW[5];
-        const targetFloorFrac = Math.min(0.96, Math.pow(floorAnchor, 0.72) * 0.96);
+        const targetFloorFrac = Math.min(0.58, floorAnchor * 0.58);
         const scaleSpine = 1.0 - targetFloorFrac;
         for (let b = 0; b < SPINE_COUNT; b++) rawW[b] *= scaleSpine;
         rawW[6] = spineSum * targetFloorFrac;
@@ -210,20 +210,22 @@ export class TongueMesh {
       if (dorsalEnv > 0.01 && zGrooveEnv > 0.01) {
         const centerDip = Math.exp(-Math.pow(x / 0.075, 2.0));
         const rimLift =
-          Math.exp(-Math.pow((Math.abs(x) - 0.155) / 0.065, 2.0)) * 0.28;
-        morphGroove[i * 3 + 1] = (-0.068 * centerDip + 0.024 * rimLift) * dorsalEnv * zGrooveEnv;
+          Math.exp(-Math.pow((Math.abs(x) - 0.145) / 0.060, 2.0)) * 0.26;
+        morphGroove[i * 3 + 1] = (-0.068 * centerDip + 0.022 * rimLift) * dorsalEnv * zGrooveEnv;
       }
 
       // --- Morph 1: Lateral Margin Lift & Spread (Dhad / Hafatul Lisan, Lam) ---
+      // Strictly affects ONLY the upper dorsal lateral margin (y > 0.00) so the lower tongue stays
+      // 100% cleanly INSIDE the lower teeth & gums while the upper edge kisses the inner upper molars!
       const zSideEnv =
-        THREE.MathUtils.smoothstep(z, -0.04, 0.14) *
-        (1.0 - THREE.MathUtils.smoothstep(z, 0.44, 0.60));
+        THREE.MathUtils.smoothstep(z, -0.02, 0.14) *
+        (1.0 - THREE.MathUtils.smoothstep(z, 0.42, 0.58));
       const absX = Math.abs(x);
-      if (absX > 0.09 && zSideEnv > 0.01) {
-        const edgeW = THREE.MathUtils.smoothstep(absX, 0.09, 0.24);
-        const upperW = THREE.MathUtils.smoothstep(y, -0.10, 0.08);
-        morphSideLift[i * 3] = Math.sign(x) * 0.088 * edgeW * zSideEnv;
-        morphSideLift[i * 3 + 1] = 0.078 * edgeW * upperW * zSideEnv;
+      if (absX > 0.10 && y > -0.01 && zSideEnv > 0.01) {
+        const edgeW = THREE.MathUtils.smoothstep(absX, 0.10, 0.22);
+        const upperW = THREE.MathUtils.smoothstep(y, -0.01, 0.10);
+        morphSideLift[i * 3] = Math.sign(x) * 0.048 * edgeW * upperW * zSideEnv;
+        morphSideLift[i * 3 + 1] = 0.072 * edgeW * upperW * zSideEnv;
       }
 
       // --- Morph 2: Apical Upward Curl (Ra' trill) ---
@@ -510,7 +512,7 @@ export class TongueMesh {
     const rz = BONE_REST[6].z - JAW_PIVOT_Z;
     const cosJ = Math.cos(jawAngle);
     const sinJ = Math.sin(jawAngle);
-    const floorY = JAW_PIVOT_Y + ry * cosJ - rz * sinJ - 0.016; // -0.016 seats ventral rim flush into floor_of_mouth
+    const floorY = JAW_PIVOT_Y + ry * cosJ - rz * sinJ + 0.008; // Seats cleanly ON TOP of floor_of_mouth (never pokes below mandible!)
     const floorZ = JAW_PIVOT_Z + ry * sinJ + rz * cosJ;
     this.bones[6].position.set(0, floorY, floorZ);
     this.bones[6].rotation.set(jawAngle, 0, 0);
