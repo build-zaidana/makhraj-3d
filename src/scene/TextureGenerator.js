@@ -141,102 +141,371 @@ export function applySolidCutInterior(material, {
 }
 
 /**
- * Organic 512x512 tongue PBR textures (median sulcus, papillae micro-relief, moist sheen).
+ * High-resolution 1024x1024 anatomical human tongue PBR textures.
+ *
+ * UV Contract (matches TongueMesh.js with flipY = true):
+ *   u = 0.50 -> exact TOP dorsal midline (median sulcus + foramen cecum)
+ *   u in [0.24, 0.76] -> dorsal surface (velvety filiform/fungiform/circumvallate papillae)
+ *   u < 0.24 or u > 0.76 -> smooth moist ventral underside + sublingual veins + frenulum AO
+ *   v = 1.0 (canvas top, py = 0) -> anterior apex / tip
+ *   v = 0.0 (canvas bottom, py = size) -> posterior pharyngeal root (lingual tonsil)
  */
 export function createTongueTextures() {
-  const size = 512;
+  const size = 1024;
   const { canvas: diffCanvas, ctx: diffCtx } = createCanvas(size);
   const { canvas: heightCanvas, ctx: hCtx } = createCanvas(size);
   const { canvas: roughCanvas, ctx: rCtx } = createCanvas(size);
 
-  const grad = diffCtx.createLinearGradient(0, 0, size, 0);
-  grad.addColorStop(0.0, '#b0485c');
-  grad.addColorStop(0.18, '#ca6074');
-  grad.addColorStop(0.45, '#d67084');
-  grad.addColorStop(0.50, '#ac465b'); // median dorsal sulcus
-  grad.addColorStop(0.55, '#d67084');
-  grad.addColorStop(0.82, '#ca6074');
-  grad.addColorStop(1.0, '#b0485c');
-  diffCtx.fillStyle = grad;
+  // 1. Base circumferential mucosa gradient (u = 0 ventral -> u = 0.5 dorsal midline -> u = 1 ventral)
+  // Calibrated under bright studio key light for rich, living healthy coral-rose (never washed-out pastel!)
+  const uGrad = diffCtx.createLinearGradient(0, 0, size, 0);
+  uGrad.addColorStop(0.00, '#862e42'); // ventral midline AO (frenulum junction)
+  uGrad.addColorStop(0.14, '#a64156'); // ventral sublingual mucosa
+  uGrad.addColorStop(0.24, '#bc5167'); // right lateral margin (rich vascular coral-rose)
+  uGrad.addColorStop(0.35, '#cc677a'); // right dorsum
+  uGrad.addColorStop(0.46, '#d4798a'); // healthy velvety central dorsum
+  uGrad.addColorStop(0.50, '#b24f63'); // median dorsal sulcus shadow
+  uGrad.addColorStop(0.54, '#d4798a');
+  uGrad.addColorStop(0.65, '#cc677a'); // left dorsum
+  uGrad.addColorStop(0.76, '#bc5167'); // left lateral margin
+  uGrad.addColorStop(0.86, '#a64156'); // ventral sublingual mucosa
+  uGrad.addColorStop(1.00, '#862e42'); // ventral midline AO
+  diffCtx.fillStyle = uGrad;
   diffCtx.fillRect(0, 0, size, size);
 
+  // 2. Longitudinal tone (py = 0 is tip v=1, py = size is posterior root v=0)
   const vGrad = diffCtx.createLinearGradient(0, 0, 0, size);
-  vGrad.addColorStop(0.0, 'rgba(95, 24, 38, 0.48)');
-  vGrad.addColorStop(0.35, 'rgba(148, 46, 66, 0.14)');
-  vGrad.addColorStop(0.75, 'rgba(248, 198, 208, 0.08)');
-  vGrad.addColorStop(1.0, 'rgba(255, 212, 222, 0.18)');
+  vGrad.addColorStop(0.00, 'rgba(196, 72, 96, 0.26)');  // rosy-coral vascular apex
+  vGrad.addColorStop(0.18, 'rgba(238, 186, 198, 0.08)'); // very subtle velvety anterior dorsum
+  vGrad.addColorStop(0.55, 'rgba(232, 178, 190, 0.10)'); // gentle physiological sheen on mid-dorsum
+  vGrad.addColorStop(0.72, 'rgba(130, 36, 54, 0.28)');  // sulcus terminalis transition
+  vGrad.addColorStop(1.00, 'rgba(88, 20, 34, 0.54)');   // deep pharyngeal root & vallecula
   diffCtx.fillStyle = vGrad;
   diffCtx.fillRect(0, 0, size, size);
 
+  // Neutral height baseline
   hCtx.fillStyle = '#808080';
   hCtx.fillRect(0, 0, size, size);
 
-  rCtx.fillStyle = '#525252';
+  // 3. Anatomically zoned roughness: velvety-matte papillary dorsum vs slick wet ventral/margins
+  const rGrad = rCtx.createLinearGradient(0, 0, size, 0);
+  rGrad.addColorStop(0.00, '#3e3e3e'); // wet glossy ventral underside
+  rGrad.addColorStop(0.18, '#4c4c4c');
+  rGrad.addColorStop(0.25, '#787878'); // lateral margin transition
+  rGrad.addColorStop(0.34, '#b0b0b0'); // velvety filiform papillae dorsum (matte-moist, not plastic!)
+  rGrad.addColorStop(0.50, '#969696'); // slight saliva pooling in median sulcus
+  rGrad.addColorStop(0.66, '#b0b0b0');
+  rGrad.addColorStop(0.75, '#787878');
+  rGrad.addColorStop(0.82, '#4c4c4c');
+  rGrad.addColorStop(1.00, '#3e3e3e');
+  rCtx.fillStyle = rGrad;
   rCtx.fillRect(0, 0, size, size);
 
-  // Median sulcus groove
-  const sulcusGrad = hCtx.createLinearGradient(size * 0.45, 0, size * 0.55, 0);
-  sulcusGrad.addColorStop(0.0, 'rgba(128,128,128,0)');
-  sulcusGrad.addColorStop(0.5, 'rgba(32,32,32,0.88)');
-  sulcusGrad.addColorStop(1.0, 'rgba(128,128,128,0)');
-  hCtx.fillStyle = sulcusGrad;
-  hCtx.fillRect(size * 0.45, 0, size * 0.10, size);
-
-  // V-shaped circumvallate papillae near posterior third (subtle diffuse + normal relief)
-  for (let i = -4; i <= 4; i++) {
-    const px = size * 0.5 + i * 32;
-    const py = size * 0.30 + Math.abs(i) * 14;
-    diffCtx.beginPath();
-    diffCtx.arc(px, py, 6.2, 0, Math.PI * 2);
-    diffCtx.fillStyle = 'rgba(130, 42, 58, 0.20)';
-    diffCtx.fill();
-    diffCtx.beginPath();
-    diffCtx.arc(px, py, 4.2, 0, Math.PI * 2);
-    diffCtx.fillStyle = 'rgba(232, 165, 178, 0.24)';
-    diffCtx.fill();
-
-    hCtx.beginPath();
-    hCtx.arc(px, py, 6.5, 0, Math.PI * 2);
-    hCtx.fillStyle = 'rgba(225,225,225,0.52)';
-    hCtx.fill();
-  }
-
-  let seed = 1337;
+  // Deterministic PRNG
+  let seed = 4219;
   const rand = () => {
     seed = (seed * 1664525 + 1013904223) % 4294967296;
     return seed / 4294967296;
   };
-  for (let i = 0; i < 2800; i++) {
+
+  // 4. Organic vascular mottling across mucosa (breaks up uniform CG gradients)
+  for (let i = 0; i < 160; i++) {
     const x = rand() * size;
     const y = rand() * size;
-    const r = 0.9 + rand() * 2.1;
-    const alpha = 0.04 + rand() * 0.07;
-
-    diffCtx.fillStyle = rand() > 0.42 ? `rgba(250, 218, 224, ${alpha})` : `rgba(125, 34, 52, ${alpha})`;
+    const rad = 18 + rand() * 54;
+    const isLight = rand() > 0.45 && x > size * 0.28 && x < size * 0.72 && y > size * 0.12 && y < size * 0.66;
+    const g = diffCtx.createRadialGradient(x, y, 2, x, y, rad);
+    if (isLight) {
+      g.addColorStop(0, 'rgba(248, 224, 229, 0.09)');
+      g.addColorStop(1, 'rgba(248, 224, 229, 0)');
+    } else {
+      g.addColorStop(0, 'rgba(136, 36, 56, 0.08)');
+      g.addColorStop(1, 'rgba(136, 36, 56, 0)');
+    }
+    diffCtx.fillStyle = g;
     diffCtx.beginPath();
-    diffCtx.arc(x, y, r, 0, Math.PI * 2);
+    diffCtx.arc(x, y, rad, 0, Math.PI * 2);
+    diffCtx.fill();
+  }
+
+  // 5. Median dorsal sulcus (u = 0.50, running from near apex py=0.07*size to foramen cecum py=0.70*size)
+  const sulcusGrad = hCtx.createLinearGradient(size * 0.465, 0, size * 0.535, 0);
+  sulcusGrad.addColorStop(0.0, 'rgba(128,128,128,0)');
+  sulcusGrad.addColorStop(0.5, 'rgba(24,24,24,0.88)');
+  sulcusGrad.addColorStop(1.0, 'rgba(128,128,128,0)');
+  hCtx.fillStyle = sulcusGrad;
+  hCtx.fillRect(size * 0.465, size * 0.07, size * 0.07, size * 0.63);
+
+  const sulcusDiff = diffCtx.createLinearGradient(size * 0.472, 0, size * 0.528, 0);
+  sulcusDiff.addColorStop(0.0, 'rgba(120, 32, 48, 0)');
+  sulcusDiff.addColorStop(0.5, 'rgba(120, 32, 48, 0.28)');
+  sulcusDiff.addColorStop(1.0, 'rgba(120, 32, 48, 0)');
+  diffCtx.fillStyle = sulcusDiff;
+  diffCtx.fillRect(size * 0.472, size * 0.07, size * 0.056, size * 0.63);
+
+  // 6. Dense velvety filiform papillae micro-relief on anterior 2/3 dorsum (u in [0.24, 0.76], py in [0.02, 0.68])
+  for (let i = 0; i < 11500; i++) {
+    const u = 0.235 + rand() * 0.53;
+    const py = (0.015 + rand() * 0.675) * size;
+    const px = u * size;
+    const centerBias = 1.0 - Math.min(1, Math.abs(u - 0.5) / 0.265);
+    const r = 1.0 + rand() * 2.2;
+    const alpha = (0.05 + rand() * 0.09) * (0.45 + 0.55 * centerBias);
+
+    // Subtle pale keratinized tips on central filiform papillae (authentic lifelike tongue sheen)
+    diffCtx.fillStyle =
+      rand() < 0.58 * (0.6 + 0.4 * centerBias)
+        ? `rgba(248, 222, 228, ${alpha})`
+        : `rgba(148, 44, 64, ${alpha * 0.85})`;
+    diffCtx.beginPath();
+    diffCtx.arc(px, py, r, 0, Math.PI * 2);
     diffCtx.fill();
 
-    hCtx.fillStyle = `rgba(215, 215, 215, ${0.14 + rand() * 0.18})`;
+    // Raised micro-bump in height map for velvety normal grain
+    hCtx.fillStyle = `rgba(225, 225, 225, ${0.14 + rand() * 0.22})`;
     hCtx.beginPath();
-    hCtx.arc(x, y, r * 1.1, 0, Math.PI * 2);
+    hCtx.arc(px, py, r * 1.12, 0, Math.PI * 2);
     hCtx.fill();
 
-    rCtx.fillStyle = `rgba(115, 115, 115, ${0.10 + rand() * 0.14})`;
+    // Fine micro-roughness speckle
+    rCtx.fillStyle = rand() > 0.35 ? 'rgba(218, 218, 218, 0.16)' : 'rgba(84, 84, 84, 0.12)';
     rCtx.beginPath();
-    rCtx.arc(x, y, r, 0, Math.PI * 2);
+    rCtx.arc(px, py, r * 1.15, 0, Math.PI * 2);
     rCtx.fill();
+  }
+
+  // 7. Scattered fungiform papillae (distinct small rosy-red taste buds concentrated near tip & margins)
+  for (let i = 0; i < 220; i++) {
+    const edgeChoice = rand();
+    let u;
+    let pyFrac;
+    if (edgeChoice < 0.45) {
+      // Anterior tip & blade cluster
+      u = 0.27 + rand() * 0.46;
+      pyFrac = 0.02 + rand() * 0.26;
+    } else {
+      // Lateral dorsal borders
+      const side = rand() > 0.5 ? 1 : -1;
+      u = 0.5 + side * (0.12 + rand() * 0.13);
+      pyFrac = 0.06 + rand() * 0.56;
+    }
+    const px = u * size;
+    const py = pyFrac * size;
+    const r = 2.4 + rand() * 2.1;
+
+    diffCtx.fillStyle = 'rgba(182, 56, 76, 0.36)';
+    diffCtx.beginPath();
+    diffCtx.arc(px, py, r, 0, Math.PI * 2);
+    diffCtx.fill();
+
+    diffCtx.fillStyle = 'rgba(242, 152, 168, 0.26)';
+    diffCtx.beginPath();
+    diffCtx.arc(px - 0.5, py - 0.5, r * 0.55, 0, Math.PI * 2);
+    diffCtx.fill();
+
+    hCtx.fillStyle = 'rgba(242, 242, 242, 0.48)';
+    hCtx.beginPath();
+    hCtx.arc(px, py, r * 1.08, 0, Math.PI * 2);
+    hCtx.fill();
+  }
+
+  // 8. Lateral foliate papillae vertical mucosal folds near posterior margins
+  for (const side of [-1, 1]) {
+    const baseU = 0.5 + side * 0.235;
+    for (let k = 0; k < 6; k++) {
+      const py = size * (0.56 + k * 0.022);
+      const px = baseU * size;
+      diffCtx.strokeStyle = 'rgba(130, 36, 54, 0.28)';
+      diffCtx.lineWidth = 3.2;
+      diffCtx.beginPath();
+      diffCtx.moveTo(px - 12, py);
+      diffCtx.lineTo(px + 12, py + 3);
+      diffCtx.stroke();
+
+      hCtx.strokeStyle = 'rgba(42, 42, 42, 0.55)';
+      hCtx.lineWidth = 3.5;
+      hCtx.beginPath();
+      hCtx.moveTo(px - 12, py);
+      hCtx.lineTo(px + 12, py + 3);
+      hCtx.stroke();
+    }
+  }
+
+  // 9. Sulcus terminalis + subtle V-shaped row of 11 circumvallate papillae (apex pointing posteriorly at py = 0.72*size)
+  for (let i = -5; i <= 5; i++) {
+    const px = size * (0.5 + i * 0.034);
+    const py = size * (0.72 - Math.abs(i) * 0.017);
+    const rad = i === 0 ? 6.8 : 6.0 - Math.abs(i) * 0.22;
+
+    // Surrounding trench (vallum moat)
+    diffCtx.beginPath();
+    diffCtx.arc(px, py, rad * 1.24, 0, Math.PI * 2);
+    diffCtx.fillStyle = 'rgba(112, 28, 44, 0.24)';
+    diffCtx.fill();
+
+    // Central raised papilla dome
+    diffCtx.beginPath();
+    diffCtx.arc(px, py, rad * 0.84, 0, Math.PI * 2);
+    diffCtx.fillStyle = 'rgba(222, 126, 144, 0.30)';
+    diffCtx.fill();
+
+    hCtx.beginPath();
+    hCtx.arc(px, py, rad * 1.26, 0, Math.PI * 2);
+    hCtx.fillStyle = 'rgba(56, 56, 56, 0.44)';
+    hCtx.fill();
+
+    hCtx.beginPath();
+    hCtx.arc(px, py, rad * 0.85, 0, Math.PI * 2);
+    hCtx.fillStyle = 'rgba(226, 226, 226, 0.62)';
+    hCtx.fill();
+  }
+
+  // 10. Posterior pharyngeal root: cobblestone lingual tonsil nodules (py in [0.74, 0.98])
+  for (let i = 0; i < 145; i++) {
+    const u = 0.25 + rand() * 0.50;
+    const py = (0.74 + rand() * 0.24) * size;
+    const px = u * size;
+    const rad = 7 + rand() * 9;
+
+    diffCtx.beginPath();
+    diffCtx.arc(px, py, rad, 0, Math.PI * 2);
+    diffCtx.fillStyle = 'rgba(128, 36, 54, 0.22)';
+    diffCtx.fill();
+
+    diffCtx.beginPath();
+    diffCtx.arc(px - 1, py - 1, rad * 0.65, 0, Math.PI * 2);
+    diffCtx.fillStyle = 'rgba(202, 92, 112, 0.18)';
+    diffCtx.fill();
+
+    hCtx.beginPath();
+    hCtx.arc(px, py, rad, 0, Math.PI * 2);
+    hCtx.fillStyle = 'rgba(218, 218, 218, 0.42)';
+    hCtx.fill();
+  }
+
+  // 11. Ventral underside: delicate branching sublingual (ranine) veins near u < 0.21 & u > 0.79
+  const drawVein = (startX, startY, dirX) => {
+    diffCtx.save();
+    diffCtx.strokeStyle = 'rgba(92, 54, 96, 0.24)';
+    diffCtx.lineWidth = 4.0;
+    diffCtx.lineCap = 'round';
+    diffCtx.beginPath();
+    let x = startX;
+    let y = startY;
+    diffCtx.moveTo(x, y);
+    for (let s = 0; s < 10; s++) {
+      x += dirX * (3 + rand() * 9) + (rand() - 0.5) * 8;
+      y -= 44 + rand() * 24;
+      diffCtx.lineTo(x, y);
+    }
+    diffCtx.stroke();
+    diffCtx.restore();
+  };
+  drawVein(size * 0.08, size * 0.72, 0.6);
+  drawVein(size * 0.14, size * 0.66, 0.4);
+  drawVein(size * 0.92, size * 0.72, -0.6);
+  drawVein(size * 0.86, size * 0.66, -0.4);
+
+  const map = new THREE.CanvasTexture(diffCanvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.wrapS = THREE.RepeatWrapping;
+  map.wrapT = THREE.ClampToEdgeWrapping;
+  map.anisotropy = 8;
+
+  const normalMap = heightCanvasToNormalTexture(heightCanvas, 2.8);
+  normalMap.wrapS = THREE.RepeatWrapping;
+  normalMap.wrapT = THREE.ClampToEdgeWrapping;
+
+  const roughnessMap = new THREE.CanvasTexture(roughCanvas);
+  roughnessMap.wrapS = THREE.RepeatWrapping;
+  roughnessMap.wrapT = THREE.ClampToEdgeWrapping;
+
+  return { map, normalMap, roughnessMap };
+}
+
+/**
+ * 512x512 anatomical sagittal/coronal cross-section texture for the solid sliced tongue cap:
+ * radiating genioglossus fan muscle fibers, fine pale fascial septa, and intrinsic striations.
+ */
+export function createTongueMuscleCapTexture() {
+  const size = 512;
+  const { canvas: diffCanvas, ctx } = createCanvas(size);
+  const { canvas: heightCanvas, ctx: hCtx } = createCanvas(size);
+
+  // Rich striated intrinsic tongue muscle base
+  const bg = ctx.createRadialGradient(size * 0.68, size * 0.78, 18, size * 0.48, size * 0.46, size * 0.72);
+  bg.addColorStop(0.0, '#c86a7a'); // tendinous genioglossus origin near genial tubercle
+  bg.addColorStop(0.28, '#a94154');
+  bg.addColorStop(0.72, '#9a3648');
+  bg.addColorStop(1.0, '#852b3c');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, size, size);
+
+  hCtx.fillStyle = '#808080';
+  hCtx.fillRect(0, 0, size, size);
+
+  // Fanning genioglossus muscle bundles radiating from anterior-inferior origin
+  const ox = size * 0.70;
+  const oy = size * 0.84;
+  for (let i = 0; i < 64; i++) {
+    const t = i / 63;
+    const angle = Math.PI * (0.96 + t * 0.62); // fan upward and posteriorly
+    const len = size * (0.85 + 0.25 * Math.sin(t * Math.PI));
+    const ex = ox + Math.cos(angle) * len;
+    const ey = oy + Math.sin(angle) * len;
+    const isSeptum = i % 5 === 0;
+
+    ctx.strokeStyle = isSeptum
+      ? 'rgba(232, 166, 178, 0.26)'
+      : i % 2 === 0
+        ? 'rgba(122, 32, 48, 0.34)'
+        : 'rgba(186, 86, 102, 0.24)';
+    ctx.lineWidth = isSeptum ? 2.6 : 4.2;
+    ctx.beginPath();
+    ctx.moveTo(ox, oy);
+    ctx.quadraticCurveTo(
+      (ox + ex) * 0.5 + Math.sin(t * 4) * 18,
+      (oy + ey) * 0.5 - 24,
+      ex,
+      ey
+    );
+    ctx.stroke();
+
+    hCtx.strokeStyle = isSeptum ? 'rgba(60,60,60,0.55)' : 'rgba(210,210,210,0.40)';
+    hCtx.lineWidth = isSeptum ? 2.4 : 4.0;
+    hCtx.beginPath();
+    hCtx.moveTo(ox, oy);
+    hCtx.quadraticCurveTo(
+      (ox + ex) * 0.5 + Math.sin(t * 4) * 18,
+      (oy + ey) * 0.5 - 24,
+      ex,
+      ey
+    );
+    hCtx.stroke();
+  }
+
+  // Subtle intersecting transverse / vertical intrinsic muscle grain
+  let seed = 8821;
+  const rand = () => {
+    seed = (seed * 1664525 + 1013904223) % 4294967296;
+    return seed / 4294967296;
+  };
+  for (let i = 0; i < 600; i++) {
+    const x = rand() * size;
+    const y = rand() * size;
+    const r = 1.2 + rand() * 2.8;
+    ctx.fillStyle = rand() > 0.5 ? 'rgba(224, 152, 166, 0.11)' : 'rgba(98, 22, 36, 0.12)';
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
   }
 
   const map = new THREE.CanvasTexture(diffCanvas);
   map.colorSpace = THREE.SRGBColorSpace;
-  map.wrapS = THREE.ClampToEdgeWrapping;
-  map.wrapT = THREE.ClampToEdgeWrapping;
+  map.anisotropy = 4;
 
-  const normalMap = heightCanvasToNormalTexture(heightCanvas, 2.3);
-  const roughnessMap = new THREE.CanvasTexture(roughCanvas);
-
-  return { map, normalMap, roughnessMap };
+  const normalMap = heightCanvasToNormalTexture(heightCanvas, 1.8);
+  return { map, normalMap };
 }
 
 /**
