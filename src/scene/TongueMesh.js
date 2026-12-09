@@ -242,22 +242,23 @@ export class TongueMesh {
     const backZ = pose.backZ || 0;
     const throatRetract = pose.throatZone === 1 ? (pose.throatPinch || 0) : 0;
 
-    // Posterior sections descend toward the vallecula. Keep the rings in front of
-    // one another so compression against the palate cannot fold the sagittal cap.
+    // The root follows a raised dorsum. Leaving it low while the back rises
+    // creates a steep drop and a hanging lobe even with correctly ordered rings.
     const rootZ = -0.283 - throatRetract * 0.025;
-    const rootShoulderZ = Math.max(rootZ + 0.078,
+    const restingShoulderZ = Math.max(rootZ + 0.078,
       -0.153 + backZ * 0.17 - throatRetract * 0.029);
-    const rootY = -0.302 - throatRetract * 0.013;
+    const backCenterZ = Math.max(restingShoulderZ + 0.041, -0.053 + backZ * 0.77);
+    const backCenterY = 0.033 + pose.backY * 0.84;
+    const rootLift = THREE.MathUtils.smoothstep(pose.backY, 0, 0.22);
+    const rootY = Math.max(-0.185, backCenterY - 0.135) - throatRetract * 0.013;
+    const rootShoulderY = THREE.MathUtils.lerp(rootY, backCenterY, 0.5);
+    const rootShoulderZ = THREE.MathUtils.lerp(rootZ, backCenterZ, 0.5);
     this._ctrlPts[0].set(0, rootY, rootZ);
-    this._ctrlPts[1].set(0, -0.160 + pose.backY * 0.39, rootShoulderZ);
-    this._ctrlPts[2].set(
-      0,
-      0.033 + pose.backY * 0.84,
-      Math.max(rootShoulderZ + 0.041, -0.053 + backZ * 0.77)
-    );
+    this._ctrlPts[1].set(0, rootShoulderY, rootShoulderZ);
+    this._ctrlPts[2].set(0, backCenterY, backCenterZ);
     this._ctrlPts[3].set(
       0,
-      0.04 + pose.midY * 0.78 - jawDrop * 0.26,
+      0.04 + pose.midY * 0.78 - jawDrop * 0.26 + 0.053 * rootLift,
       0.17 + backZ * 0.20
     );
     this._ctrlPts[4].set(
@@ -316,20 +317,25 @@ export class TongueMesh {
       sweep += THREE.MathUtils.clamp(halfHeight * tilt - sweep, -maxSweepChange, maxSweepChange);
       previousZ = z;
       const upY = halfHeight > 0 ? Math.sqrt(1 - (sweep / halfHeight) ** 2) : 1;
-      const belly = 0.68 + 0.32 *
-        Math.sin(THREE.MathUtils.clamp((v - 0.06) / 0.68, 0, 1) * Math.PI);
+      const rootBelly = THREE.MathUtils.lerp(0.60, 1,
+        THREE.MathUtils.smoothstep(v, 0.08, 0.34));
+      const belly = rootBelly * (0.68 + 0.32 *
+        Math.sin(THREE.MathUtils.clamp((v - 0.06) / 0.68, 0, 1) * Math.PI));
       while (floorRow > 0 && z > floorZ[floorRow]) floorRow--;
       const floorT = THREE.MathUtils.clamp(
         (floorZ[floorRow] - z) / (floorZ[floorRow] - floorZ[floorRow + 1]), 0, 1
       );
       const floorLimit = THREE.MathUtils.lerp(floorY[floorRow], floorY[floorRow + 1], floorT) - 0.010;
-      const rearBlend = THREE.MathUtils.smoothstep(z, rootZ, rear);
+      const rearContact = THREE.MathUtils.smoothstep(z, rear, rear + 0.064);
       const frontRelease = 1 - THREE.MathUtils.smoothstep(z, front - 0.172, front + 0.006);
       const attachmentExponent = THREE.MathUtils.lerp(4.0, 12,
         THREE.MathUtils.smoothstep(z, front - 0.205, front - 0.035));
-      const floorJoin = THREE.MathUtils.lerp(rootY, floorLimit, rearBlend);
-      const floorDepth = Math.max(0, this._pt.y - floorJoin);
-      const bellyAdjustment = (floorDepth - upY * halfHeight * belly) * frontRelease;
+      const floorDepth = Math.max(0, this._pt.y - floorLimit);
+      const floorGap = floorDepth - upY * halfHeight * belly;
+      // Only blend into the floor near contact. Raised sections keep their
+      // rounded loft instead of stretching down to the jaw.
+      const floorContact = 1 - THREE.MathUtils.smoothstep(floorGap, 0, 0.045);
+      const bellyAdjustment = floorGap * floorContact * rearContact * frontRelease;
       for (let iu = 0; iu <= SEGMENTS_U; iu++) {
         const [cosT, sinT] = RING[iu];
 
