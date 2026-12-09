@@ -22,17 +22,23 @@ import {
  *    with a GPU-synchronized WebGL2 Stencil Solid Cap!
  */
 
-// 6 anatomical spine bone stations in 1:1 MRI rest coordinates
+// 7 anatomical tongue bones in 1:1 MRI rest coordinates:
+//   0..5 = longitudinal dorsal/body/tip spine
+//   6    = ventral floor-of-mouth anchor locked 1:1 to VocalTract's jawPivot (0, 0.65, -0.38)!
 const BONE_REST = [
-  { name: 'tongue_root', y: -0.25, z: -0.14 },   // 0: Vallecula / pharyngeal root
-  { name: 'tongue_back', y: -0.02, z: -0.03 },   // 1: Aqshal Lisan (velar/posterior dorsum)
-  { name: 'tongue_mid', y: 0.02, z: 0.16 },      // 2: Wasathul Lisan (mid oral dorsum)
-  { name: 'tongue_blade', y: 0.01, z: 0.36 },    // 3: Lamina / anterior blade
-  { name: 'tongue_subtip', y: 0.00, z: 0.52 },   // 4: Sub-apical flexible ribbon
-  { name: 'tongue_tip', y: -0.01, z: 0.64 },     // 5: Tharful Lisan (spatulate human apex)
+  { name: 'tongue_root', y: -0.25, z: -0.14 },        // 0: Vallecula / pharyngeal root
+  { name: 'tongue_back', y: -0.02, z: -0.03 },        // 1: Aqshal Lisan (velar/posterior dorsum)
+  { name: 'tongue_mid', y: 0.02, z: 0.16 },           // 2: Wasathul Lisan (mid oral dorsum)
+  { name: 'tongue_blade', y: 0.01, z: 0.36 },         // 3: Lamina / anterior blade
+  { name: 'tongue_subtip', y: 0.00, z: 0.52 },        // 4: Sub-apical flexible ribbon
+  { name: 'tongue_tip', y: -0.01, z: 0.64 },          // 5: Tharful Lisan (spatulate human apex)
+  { name: 'tongue_floor_anchor', y: -0.24, z: 0.24 }, // 6: Genioglossus/mylohyoid floor weld (jaw-locked!)
 ];
 
-const BONE_Z = BONE_REST.map((b) => b.z);
+const SPINE_COUNT = 6;
+const BONE_Z = BONE_REST.slice(0, SPINE_COUNT).map((b) => b.z);
+const JAW_PIVOT_Y = 0.65;
+const JAW_PIVOT_Z = -0.38;
 
 export class TongueMesh {
   constructor(parentGroup) {
@@ -156,25 +162,34 @@ export class TongueMesh {
       const y = posAttr.getY(i);
       const z = posAttr.getZ(i);
 
-      // Compute Gaussian affinity to each of the 6 spine bones
-      const rawW = new Array(BONE_REST.length);
-      for (let b = 0; b < BONE_REST.length; b++) {
+      // Compute Gaussian affinity to each of the 6 dorsal/longitudinal spine bones
+      const rawW = new Array(BONE_REST.length).fill(0);
+      for (let b = 0; b < SPINE_COUNT; b++) {
         const dz = z - BONE_Z[b];
         const dy = b === 0 ? (y - BONE_REST[0].y) * 0.65 : 0;
         rawW[b] = Math.exp(-(dz * dz + dy * dy) / (2.0 * sigma * sigma));
       }
 
-      // Gently anchor deep posterior-ventral floor base (y < -0.17, z < 0.34) toward root bone
-      // so the base of the tongue stays naturally rooted to floor of mouth while blade/tip flex freely!
-      if (y < -0.16 && z < 0.36) {
-        const floorT =
-          THREE.MathUtils.smoothstep(-y, 0.16, 0.32) *
-          (1.0 - THREE.MathUtils.smoothstep(z, 0.18, 0.38));
-        rawW[0] += floorT * 1.35;
+      // Weld the ventral muscular floor base (y < -0.08, z in [-0.08, +0.48]) smoothly to Bone 6
+      // (tongue_floor_anchor) which rotates 1:1 with lowerJawContainer & floor_of_mouth!
+      // Keeps the bottom of the real MRI tongue physically attached to the floor of mouth on ALL 29 letters!
+      const floorZEnv =
+        THREE.MathUtils.smoothstep(z, -0.10, 0.04) *
+        (1.0 - THREE.MathUtils.smoothstep(z, 0.36, 0.52));
+      const floorYEnv = THREE.MathUtils.smoothstep(-y, 0.08, 0.25);
+      const floorAnchor = floorZEnv * floorYEnv;
+
+      if (floorAnchor > 0.001) {
+        // Blend smoothly up to 96% floor-weld right at the lowest ventral rim!
+        const spineSum = rawW[0] + rawW[1] + rawW[2] + rawW[3] + rawW[4] + rawW[5];
+        const targetFloorFrac = Math.min(0.96, Math.pow(floorAnchor, 0.72) * 0.96);
+        const scaleSpine = 1.0 - targetFloorFrac;
+        for (let b = 0; b < SPINE_COUNT; b++) rawW[b] *= scaleSpine;
+        rawW[6] = spineSum * targetFloorFrac;
       }
 
       // Pick top 4 weights & normalize strictly to 1.0
-      const order = [0, 1, 2, 3, 4, 5].sort((a, b) => rawW[b] - rawW[a]);
+      const order = [0, 1, 2, 3, 4, 5, 6].sort((a, b) => rawW[b] - rawW[a]);
       let sum = 0;
       for (let k = 0; k < 4; k++) sum += rawW[order[k]];
       if (sum < 1e-8) {
@@ -463,8 +478,8 @@ export class TongueMesh {
       },
     ];
 
-    // Apply positions to all 6 bones
-    for (let b = 0; b < BONE_REST.length; b++) {
+    // Apply positions to the 6 longitudinal spine bones
+    for (let b = 0; b < SPINE_COUNT; b++) {
       this.bones[b].position.set(
         0,
         BONE_REST[b].y + offsets[b].dy,
@@ -472,10 +487,10 @@ export class TongueMesh {
       );
     }
 
-    // Compute smooth organic pitch rotation (X-axis) along the deformed spine for natural bending!
-    for (let b = 0; b < BONE_REST.length; b++) {
+    // Compute smooth organic pitch rotation (X-axis) along the 6 spine bones for natural bending!
+    for (let b = 0; b < SPINE_COUNT; b++) {
       const prev = Math.max(0, b - 1);
-      const next = Math.min(BONE_REST.length - 1, b + 1);
+      const next = Math.min(SPINE_COUNT - 1, b + 1);
       const restDY = BONE_REST[next].y - BONE_REST[prev].y;
       const restDZ = BONE_REST[next].z - BONE_REST[prev].z;
       const curDY = this.bones[next].position.y - this.bones[prev].position.y;
@@ -487,6 +502,18 @@ export class TongueMesh {
       const deltaPitch = THREE.MathUtils.clamp(-(curAngle - restAngle) * 0.58, -0.36, 0.36);
       this.bones[b].rotation.set(deltaPitch, 0, 0);
     }
+
+    // Lock Bone 6 (tongue_floor_anchor) 1:1 to VocalTract's jawPivot rotation so the MRI tongue's
+    // ventral base remains seamlessly welded to floor_of_mouth across every jaw opening & letter!
+    const jawAngle = (pose.jawOpen + audioLevel * 0.10) * 0.25;
+    const ry = BONE_REST[6].y - JAW_PIVOT_Y;
+    const rz = BONE_REST[6].z - JAW_PIVOT_Z;
+    const cosJ = Math.cos(jawAngle);
+    const sinJ = Math.sin(jawAngle);
+    const floorY = JAW_PIVOT_Y + ry * cosJ - rz * sinJ - 0.016; // -0.016 seats ventral rim flush into floor_of_mouth
+    const floorZ = JAW_PIVOT_Z + ry * sinJ + rz * cosJ;
+    this.bones[6].position.set(0, floorY, floorZ);
+    this.bones[6].rotation.set(jawAngle, 0, 0);
 
     // Drive the 4 GPU morph targets identically on the main SkinnedMesh & stencil cap SkinnedMeshes
     const flattenAmt = THREE.MathUtils.clamp((-pose.midY - 0.04) * 5.2 + Math.max(0, pose.jawOpen - 0.34) * 1.4, 0, 1);
