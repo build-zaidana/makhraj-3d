@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { createLabialMaterial } from './TextureGenerator.js';
-import { moveWithJaw, sampleVestibule, setJawMotion } from './OralGeometry.js';
+import { moveWithJaw, setJawMotion } from './OralGeometry.js';
 import { createLipStencil, updateLipStencil } from './LipStencil.js';
 
 /**
@@ -28,7 +28,6 @@ export class LipsMesh {
 
     const materials = [false, true].map((wet) => createLabialMaterial(sagittalClipPlane, wet));
     this._restJaw = setJawMotion({}, 0.22);
-    this._gum = new THREE.Vector3();
     this._lowerLipRest = new THREE.Vector3();
     this._lp = {};
     this._cs = new THREE.Vector3();
@@ -169,44 +168,26 @@ export class LipsMesh {
     lp.zCenter = zCenter;
     lp.radY = radY;
     lp.radZ = radZ;
-    lp.isUpper = isUpper;
     lp.fullness = fullness;
     lp.cosP = cosP;
     lp.sinP = sinP;
     return lp;
   }
 
-  _evalCrossSection(theta, lp, lipClose, lipLabio, gum) {
+  _evalCrossSection(theta, lp, lipClose, lipLabio) {
     const cosT = Math.cos(theta); // +1 outer labial front, -1 inner mucosal side
     const radial = Math.sin(theta);
-    const sinT = radial * (lp.isUpper ? 1 : -1);
 
     let dy = radial * lp.sinP * lp.radY;
-    let dz = cosT * lp.radZ;
-
-    // Flatten inner mucosal face slightly so it hugs the incisors cleanly instead of looking cylindrical
-    if (cosT < 0) {
-      dz *= 0.78;
+    let dz = cosT * lp.radZ * (cosT < 0 ? 0.78 : 1);
+    if (radial < 0 && lipClose > 0.05) dy *= 1 - lipClose * 0.24;
+    if (radial > 0.15) dz -= radial * 0.018 * lp.fullness;
+    if (lp.sinP < 0 && radial < 0 && lipLabio > 0.1) {
+      dz += radial * lipLabio * 0.018 * lp.fullness;
     }
 
-    if (lp.isUpper) {
-      if (sinT < 0 && lipClose > 0.05) dy *= 1.0 - lipClose * 0.24;
-      if (sinT > 0.15) dz -= sinT * 0.018 * lp.fullness; // Smooth philtrum taper
-    } else {
-      if (sinT > 0 && lipClose > 0.05) dy *= 1.0 - lipClose * 0.24;
-      if (sinT > 0 && lipLabio > 0.1) dz -= sinT * lipLabio * 0.018 * lp.fullness;
-      if (sinT < -0.15) dz += sinT * 0.018 * lp.fullness; // Smooth mentolabial taper
-    }
-
-    // Pull only the vestibular return into the gum. The inner free edge
-    // remains available for the labiodental gesture.
-    const returnWeight = THREE.MathUtils.smoothstep(-cosT, 0.08, 0.97) *
-      THREE.MathUtils.smoothstep(sinT * (lp.isUpper ? 1 : -1), -0.36, 0.42);
-    return this._cs.set(
-      THREE.MathUtils.lerp(lp.x + lp.cosP * radial * lp.radY, gum.x, returnWeight * 0.65),
-      THREE.MathUtils.lerp(lp.yCenter + dy, gum.y, returnWeight),
-      THREE.MathUtils.lerp(lp.zCenter + dz, gum.z, returnWeight),
-    );
+    return this._cs.set(lp.x + lp.cosP * radial * lp.radY,
+      lp.yCenter + dy, lp.zCenter + dz);
   }
 
   updatePose(pose, _time = 0, _audioLevel = 0, jaw = this._restJaw) {
@@ -246,12 +227,9 @@ export class LipsMesh {
     for (let il = 0; il <= SEG_LOOP; il++) {
       const phi = (il / SEG_LOOP) * Math.PI * 2.0;
       const lp = this._evalLoopPoint(phi, params);
-      const gum = sampleVestibule(this._gum, lp.x * 0.88,
-        THREE.MathUtils.smoothstep(Math.sin(phi), -0.29, 0.29), jaw);
-
       for (let ir = 0; ir <= SEG_RING; ir++) {
         const theta = (ir / SEG_RING) * Math.PI * 2.0;
-        const point = this._evalCrossSection(theta, lp, lipClose, lipLabio, gum);
+        const point = this._evalCrossSection(theta, lp, lipClose, lipLabio);
         const idx = (il * (SEG_RING + 1) + ir) * 3;
         arr[idx] = point.x;
         arr[idx + 1] = point.y;

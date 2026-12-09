@@ -7,7 +7,7 @@ import {
   xrayFresnelFragmentShader,
 } from '../shaders/xrayFresnel.glsl.js';
 import { applySolidCutInterior, createLabialMaterial } from './TextureGenerator.js';
-import { sampleVestibule, setJawMotion, getJawOpening } from './OralGeometry.js';
+import { setJawMotion, getJawOpening } from './OralGeometry.js';
 import { createLipStencil, updateLipStencil } from './LipStencil.js';
 
 /**
@@ -78,12 +78,6 @@ export class OuterHeadShell {
 
     this.lipMaterials = [false, true].map((wet) => createLabialMaterial(this.lipClipPlane, wet));
     this._restJaw = setJawMotion({}, 0);
-    this._vestibulePoint = new THREE.Vector3();
-    this._vestibuleMidpoint = new THREE.Vector3();
-    this._lastVestibuleAngle = 0;
-    this._vestibuleNormalTime = 1 / 30;
-    this._vestibuleNormalsDirty = false;
-
     this.glbContainer = null;
     this.faceMesh = null;
     this.lipMesh = null;
@@ -426,18 +420,18 @@ export class OuterHeadShell {
 
     if (hasInnerWall) {
       const tmp = new THREE.Vector3();
-      const gum = new THREE.Vector3();
-      this.vestibule = {
-        ring0, outerRing, worldPos, inner1Start, inner2Start, headToLocal,
-      };
       for (let k = 0; k < N; k++) {
-        const p0 = worldPos[ring0[k]];
-        const pOut = worldPos[outerRing[k]];
-        const upperWeight = THREE.MathUtils.smoothstep(pOut.y - p0.y, -0.031, 0.031);
-        sampleVestibule(gum, p0.x * 0.92, upperWeight, this._restJaw);
-        tmp.copy(p0).lerp(gum, 0.43).applyMatrix4(headToLocal);
-        tmp.toArray(newPos, (inner1Start + k) * 3);
-        gum.applyMatrix4(headToLocal).toArray(newPos, (inner2Start + k) * 3);
+        const aperture = worldPos[ring0[k]];
+        const border = worldPos[outerRing[k]];
+        const height = border.y - aperture.y;
+        const fullness = Math.min(1, Math.abs(height) / 0.12);
+
+        // Round the wet return behind the vermilion and taper into the corners.
+        tmp.set(aperture.x, aperture.y + height * 0.36, aperture.z - 0.024 * fullness)
+          .applyMatrix4(headToLocal).toArray(newPos, (inner1Start + k) * 3);
+        tmp.set(THREE.MathUtils.lerp(aperture.x, border.x, 0.55),
+          aperture.y + height * 0.78, aperture.z + 0.018 * fullness)
+          .applyMatrix4(headToLocal).toArray(newPos, (inner2Start + k) * 3);
       }
 
       // Collect directed half-edges from outer lip triangles (Rings 0..3) so our inner closing strip
@@ -482,7 +476,7 @@ export class OuterHeadShell {
     lipGeo.addGroup(0, dryIndexCount, 0);
     if (hasInnerWall) lipGeo.addGroup(dryIndexCount, lipIndices.length - dryIndexCount, 1);
 
-    // The wet surface follows the aperture at one end and the dental arch at the other.
+    // The mucosal return follows the same GPU morphs as the surrounding lip.
     const srcMorphs = geom.morphAttributes.position || [];
     const lipMorphPositions = [];
     for (const src of srcMorphs) {
@@ -494,11 +488,16 @@ export class OuterHeadShell {
       }
       if (hasInnerWall) {
         for (let k = 0; k < N; k++) {
-          const r0 = ring0[k];
+          const aperture = ring0[k];
+          const border = outerRing[k];
           const i1 = (inner1Start + k) * 3;
-          dst[i1] = src.getX(r0) * 0.57;
-          dst[i1 + 1] = src.getY(r0) * 0.57;
-          dst[i1 + 2] = src.getZ(r0) * 0.57;
+          const i2 = (inner2Start + k) * 3;
+          dst[i1] = src.getX(aperture);
+          dst[i1 + 1] = src.getY(aperture);
+          dst[i1 + 2] = src.getZ(aperture);
+          dst[i2] = (src.getX(aperture) + src.getX(border)) * 0.5;
+          dst[i2 + 1] = (src.getY(aperture) + src.getY(border)) * 0.5;
+          dst[i2 + 2] = (src.getZ(aperture) + src.getZ(border)) * 0.5;
         }
       }
       const attr = new THREE.BufferAttribute(dst, 3);
@@ -536,37 +535,6 @@ export class OuterHeadShell {
     const cutting = this.viewMode === 'xray-cut' || this.viewMode === 'solid-cut';
     updateLipStencil(this.lipStencil, this.group, this.lipClipPlane,
       !this.useProceduralFallback && this.lipsVisible && cutting);
-  }
-
-  _updateVestibule(jaw, dt) {
-    if (!this.vestibule) return;
-    const geometry = this.lipMesh.geometry;
-    if (this._lastVestibuleAngle !== jaw.angle) {
-      this._lastVestibuleAngle = jaw.angle;
-      const { ring0, outerRing, worldPos, inner1Start, inner2Start, headToLocal } = this.vestibule;
-      const attr = geometry.attributes.position;
-      const gum = this._vestibulePoint;
-      for (let k = 0; k < ring0.length; k++) {
-        const p0 = worldPos[ring0[k]];
-        const pOut = worldPos[outerRing[k]];
-        const upperWeight = THREE.MathUtils.smoothstep(pOut.y - p0.y, -0.031, 0.031);
-        sampleVestibule(gum, p0.x * 0.92, upperWeight, jaw);
-        const offset = this._vestibuleMidpoint.copy(gum).lerp(p0, 0.57).applyMatrix4(headToLocal);
-        attr.setXYZ(inner1Start + k, offset.x, offset.y, offset.z);
-        gum.applyMatrix4(headToLocal);
-        attr.setXYZ(inner2Start + k, gum.x, gum.y, gum.z);
-      }
-      attr.needsUpdate = true;
-      this._vestibuleNormalsDirty = true;
-    }
-
-    // Keep the final update pending when the jaw stops between normal refreshes.
-    const interval = 1 / 30;
-    this._vestibuleNormalTime = Math.min(this._vestibuleNormalTime + dt, interval);
-    if (!this._vestibuleNormalsDirty || this._vestibuleNormalTime + 1e-6 < interval) return;
-    geometry.computeVertexNormals();
-    this._vestibuleNormalTime = 0;
-    this._vestibuleNormalsDirty = false;
   }
 
   /**
@@ -667,9 +635,8 @@ export class OuterHeadShell {
    * Drives facecap.glb's 52 ARKit morph targets calibrated 1:1 to our MRI mandible & Hijaiyah poses.
    * Both skin AND integrated 3D vermilion/mucosal lips share the exact same morph array on the GPU!
    */
-  applyPose(pose, audioLevel = 0, jaw = this._restJaw, dt = 1 / 60) {
+  applyPose(pose, audioLevel = 0, jaw = this._restJaw) {
     if (!this.faceMesh || !this.faceMesh.morphTargetInfluences) return;
-    if (!this.useProceduralFallback && this.lipsVisible) this._updateVestibule(jaw, dt);
     const inf = this.faceMesh.morphTargetInfluences;
     const setMorph = (name, val) => {
       const idx = this.morphDict[name];

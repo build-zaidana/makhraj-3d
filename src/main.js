@@ -1670,7 +1670,7 @@ function animate() {
     sceneManager.requestShadowUpdate();
   }
 
-  outerHead.applyPose(pose, audioLevel, vocalTract.jawMotion, dt);
+  outerHead.applyPose(pose, audioLevel, vocalTract.jawMotion);
   outerHead.update(elapsed);
   highlighter.update(dt, elapsed, sceneManager.camera, audioLevel);
   airflow.update(dt, elapsed, controller.getSpeedMultiplier(), audioLevel, releaseFactor);

@@ -57,17 +57,3 @@ export function sampleMouthFloor(point, t, xRatio, bottom, motion) {
   }
   return point;
 }
-
-// Labial gum surface landmarks measured on the registered upper/lower gum meshes.
-export function sampleVestibule(point, x, upperWeight, motion) {
-  const absX = Math.abs(x);
-  const lowerY = -0.142;
-  const lowerZ = 0.645 - 1.65 * absX * absX;
-  const upperY = 0.178 + 0.13 * absX;
-  const upperZ = 0.716 - 1.35 * absX * absX;
-  point.set(x, lowerY, lowerZ);
-  moveWithJaw(point, motion);
-  point.y = MathUtils.lerp(point.y, upperY, upperWeight);
-  point.z = MathUtils.lerp(point.z, upperZ, upperWeight);
-  return point;
-}

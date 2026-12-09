@@ -85,7 +85,6 @@ export class VocalTract {
 
     this._initMaterials();
     this._initStencilCapPasses();
-    this.tonsillarArches = this._buildTonsillarArches();
     this._buildDynamicPalateVelum();
     this._loadUnifiedAnatomyGLB();
   }
@@ -429,10 +428,13 @@ export class VocalTract {
 
     if (this.uvulaPivot) {
       const tip = (PALATE_SEG_Z * PALATE_ROW + PALATE_SEG_X / 2) * 3;
-      this.uvulaPivot.position.set(0, arr[tip + 1] + 0.005, arr[tip + 2] + 0.012);
-      this.uvulaPivot.rotation.x = THREE.MathUtils.lerp(-0.13, 0.25, velumOpen);
+      const previous = tip - PALATE_ROW * 3;
+      const rise = arr[tip + 1] - arr[previous + 1];
+      const depth = arr[previous + 2] - arr[tip + 2];
+      // Seat the GLB attachment inside the moving velum and follow the rear slope.
+      this.uvulaPivot.position.set(0, arr[tip + 1] + 0.024, arr[tip + 2] + 0.029);
+      this.uvulaPivot.rotation.x = 0.05 + 0.5 * Math.atan2(rise, depth);
     }
-    this._updateTonsillarArches(velumOpen);
 
     posAttr.needsUpdate = true;
     this.palateGeo.computeVertexNormals();
@@ -454,7 +456,9 @@ export class VocalTract {
     const t = (attr.getZ(a) - z) / (attr.getZ(a) - attr.getZ(b));
     const span = THREE.MathUtils.lerp(attr.getX(a + PALATE_SEG_X), attr.getX(b + PALATE_SEG_X), t);
     if (span < 1e-4) return Infinity;
-    if (Math.abs(x) > span) return Infinity;
+    // Keep a continuous ceiling at the lateral rim. A raised tongue edge can
+    // otherwise escape the clamp between vertices and poke through the side.
+    x = THREE.MathUtils.clamp(x, -span, span);
 
     // Find the real triangle edge at this Z, including the diagonal used by the loft.
     const col = 0.5 + Math.asin(THREE.MathUtils.clamp(x / span, -1, 1)) / Math.PI;
@@ -471,72 +475,6 @@ export class VocalTract {
     return right > diagonal
       ? THREE.MathUtils.lerp(diagonalY, highY, (x - diagonal) / (right - diagonal))
       : highY;
-  }
-
-  _buildTonsillarArches() {
-    const arches = [];
-    const mucosa = new THREE.MeshStandardMaterial({
-      color: '#bc6f80',
-      roughness: 0.58,
-      clippingPlanes: [this.sagittalClipPlane],
-    });
-    for (const side of [-1, 1]) {
-      for (const posterior of [false, true]) {
-        const curve = new THREE.CatmullRomCurve3(Array.from({ length: 4 }, () => new THREE.Vector3()));
-        // Reuse a closed sphere topology instead of allocating tubes during animation.
-        const tube = new THREE.SphereGeometry(1, 8, 10);
-        const mesh = new THREE.Mesh(tube, mucosa);
-        mesh.name = posterior ? 'palatopharyngeal_arch' : 'palatoglossal_arch';
-        mesh.frustumCulled = false;
-        this.layers.pharynx.add(mesh);
-        this._registerStencilSolid(mesh, 'mucosa', this.layers.pharynx);
-        arches.push({ side, posterior, curve, geometry: tube });
-      }
-    }
-    return arches;
-  }
-
-  _updateTonsillarArches(open) {
-    const center = new THREE.Vector3();
-    const tangent = new THREE.Vector3();
-    const cross = new THREE.Vector3();
-    const lateral = new THREE.Vector3();
-    const xAxis = new THREE.Vector3(1, 0, 0);
-    const palate = this.palateGeo.attributes.position;
-    for (const { side, posterior, curve, geometry } of this.tonsillarArches) {
-      // Bury the superior insertion in the moving velar rim. Sweep the front
-      // fold into the tongue flank and the rear fold into the constrictor wall.
-      const row = posterior ? 33 : 29;
-      const col = side < 0 ? 3 : PALATE_SEG_X - 3;
-      curve.points[0].fromBufferAttribute(palate, row * PALATE_ROW + col);
-      curve.points[0].y += 0.021;
-      curve.points[1].set(side * (posterior ? 0.181 : 0.219), 0.121 - open * 0.070,
-        posterior ? -0.262 + open * 0.027 : -0.173 + open * 0.031);
-      curve.points[2].set(side * (posterior ? 0.196 : 0.241), posterior ? -0.028 : -0.014,
-        posterior ? -0.249 : -0.086);
-      curve.points[3].set(side * (posterior ? 0.235 : 0.168),
-        posterior ? -0.202 : -0.128, posterior ? -0.347 : 0.017);
-      const attr = geometry.attributes.position;
-      for (let row = 0; row <= 10; row++) {
-        const t = row / 10;
-        curve.getPoint(t, center);
-        curve.getTangent(t, tangent);
-        cross.crossVectors(tangent, xAxis).normalize();
-        lateral.crossVectors(cross, tangent).normalize();
-        const span = Math.sin(Math.PI * t);
-        const width = span * (posterior ? 0.056 : 0.046);
-        const relief = span * (posterior ? 0.022 : 0.024);
-        for (let col = 0; col <= 8; col++) {
-          const theta = col * Math.PI / 4;
-          const u = -Math.cos(theta) * width;
-          const v = Math.sin(theta) * relief;
-          attr.setXYZ(row * 9 + col, center.x + lateral.x * u + cross.x * v,
-            center.y + lateral.y * u + cross.y * v, center.z + lateral.z * u + cross.z * v);
-        }
-      }
-      attr.needsUpdate = true;
-      geometry.computeVertexNormals();
-    }
   }
 
   /**
@@ -742,8 +680,8 @@ export class VocalTract {
           if (part === 'musculus-uvulae') {
             // Hang uvula cleanly downward from the free posterior tip of the soft palate (in front of throat wall!)
             const uvPivot = new THREE.Group();
-            uvPivot.position.set(0, 0.270, -0.362);
-            mesh.position.set(0, -0.327, 0.343);
+            // Local pivot origin at the superior attachment of the MRI mesh.
+            mesh.position.set(0, -0.331, 0.355);
             mesh.material = this.materials.uvula;
             uvPivot.add(mesh);
             this._registerStencilSolid(mesh, 'mucosa', uvPivot);
