@@ -110,7 +110,7 @@ export class TongueMesh {
   _loadMRITongueGLB() {
     const loader = new GLTFLoader();
     loader.load(
-      './models/tongue_1to1.glb',
+      './models/tongue_1to1.glb?v=2',
       (gltf) => {
         let srcGeo = null;
         gltf.scene.traverse((child) => {
