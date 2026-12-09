@@ -434,22 +434,20 @@ export function createTongueTextures() {
  *   Anterior apex                (z=+0.62, y=+0.15) -> px = 0.186 * size, py = 0.364 * size
  */
 export function createTongueMuscleCapTexture() {
-  // ---- A. 1024x1024 SAGITTAL GENIOGLOSSUS FAN + GENIOHYOID + INTRINSIC CROSS-SECTION ----
-  const size = 1024;
+  // ---- A. 512x512 SOFT FLESHY SAGITTAL TONGUE TISSUE CROSS-SECTION ----
+  const size = 512;
   const { canvas: sagCanvas, ctx } = createCanvas(size);
   const { canvas: sagHCanvas, ctx: hCtx } = createCanvas(size);
 
-  const chinX = size * 0.336;
-  const chinY = size * 0.629;
+  const chinX = size * 0.34;
+  const chinY = size * 0.63;
 
-  // Deep organic striated muscle meat gradient radiating from the tendinous genial tubercle
-  const bg = ctx.createRadialGradient(chinX, chinY, 12, chinX + size * 0.12, chinY - size * 0.14, size * 0.58);
-  bg.addColorStop(0.00, '#e3b5bc'); // pale tendinous genioglossus attachment at mental spine
-  bg.addColorStop(0.08, '#c96f80'); // musculo-tendinous transition
-  bg.addColorStop(0.24, '#a83c50'); // rich vascular genioglossus muscle belly
-  bg.addColorStop(0.58, '#963044'); // deep intrinsic lingual muscle core
-  bg.addColorStop(0.86, '#87293c'); // posterior pharyngeal tongue root muscle
-  bg.addColorStop(1.00, '#782233');
+  // Natural warm fleshy rose-pink muscular interior (matches gums/palate/tongue mucosa harmoniously)
+  const bg = ctx.createRadialGradient(chinX + 35, chinY - 40, 14, size * 0.50, size * 0.48, size * 0.54);
+  bg.addColorStop(0.00, '#cb6b7e');
+  bg.addColorStop(0.45, '#be586d');
+  bg.addColorStop(0.82, '#ad485d');
+  bg.addColorStop(1.00, '#9c3d51');
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, size, size);
 
@@ -462,18 +460,18 @@ export function createTongueMuscleCapTexture() {
     return seed / 4294967296;
   };
 
-  // Subtle organic muscle lobule mottling (breaks up CG smoothness)
-  for (let i = 0; i < 180; i++) {
+  // Soft organic living tissue variation (subtle cloudy mottling)
+  for (let i = 0; i < 140; i++) {
     const x = rand() * size;
     const y = rand() * size;
-    const r = 16 + rand() * 44;
+    const r = 14 + rand() * 38;
     const g = ctx.createRadialGradient(x, y, 2, x, y, r);
-    if (rand() > 0.45) {
-      g.addColorStop(0, 'rgba(196, 98, 114, 0.12)');
-      g.addColorStop(1, 'rgba(196, 98, 114, 0)');
+    if (rand() > 0.48) {
+      g.addColorStop(0, 'rgba(226, 146, 162, 0.08)');
+      g.addColorStop(1, 'rgba(226, 146, 162, 0)');
     } else {
-      g.addColorStop(0, 'rgba(72, 16, 28, 0.14)');
-      g.addColorStop(1, 'rgba(72, 16, 28, 0)');
+      g.addColorStop(0, 'rgba(132, 42, 62, 0.08)');
+      g.addColorStop(1, 'rgba(132, 42, 62, 0)');
     }
     ctx.fillStyle = g;
     ctx.beginPath();
@@ -481,187 +479,87 @@ export function createTongueMuscleCapTexture() {
     ctx.fill();
   }
 
-  // 1. Radiating Genioglossus Muscle Fan (160 fine curved striated fascicles + pale perimysium septa)
-  // Sweeps from anterior apex (~-165 deg) up over the dorsal arch (~-60 deg) and back to the root/hyoid (~+18 deg)
-  for (let i = 0; i < 165; i++) {
-    const t = i / 164;
-    const angle = (-168 + t * 188) * (Math.PI / 180);
-    const len = size * (0.48 + 0.18 * Math.sin(t * Math.PI));
-    const jitter = (rand() - 0.5) * 0.018;
-    const a = angle + jitter;
+  // Very subtle, whisper-soft organic muscle fiber flow (natural depth without looking like a striped fan!)
+  for (let i = 0; i < 64; i++) {
+    const t = i / 63;
+    const angle = (-162 + t * 176) * (Math.PI / 180);
+    const len = size * (0.42 + 0.14 * Math.sin(t * Math.PI));
+    const a = angle + (rand() - 0.5) * 0.03;
     const ex = chinX + Math.cos(a) * len;
     const ey = chinY + Math.sin(a) * len;
-
-    // Gentle anatomical arch curvature as posterior fibers curve smoothly into the pharyngeal root
-    const bend = (t - 0.42) * 58;
+    const bend = (t - 0.45) * 32;
     const cx = chinX + Math.cos(a) * len * 0.52 + Math.sin(a) * bend * 0.35;
-    const cy = chinY + Math.sin(a) * len * 0.52 - Math.cos(a) * bend * 0.45;
+    const cy = chinY + Math.sin(a) * len * 0.52 - Math.cos(a) * bend * 0.40;
 
-    const isMajorSeptum = i % 9 === 0;
-    const isMinorSeptum = i % 3 === 0;
-
-    if (isMajorSeptum) {
-      // Subtle glistening perimysium connective fascia separating muscle bundles
-      ctx.strokeStyle = 'rgba(232, 174, 184, 0.22)';
-      ctx.lineWidth = 2.2;
-      hCtx.strokeStyle = 'rgba(54, 54, 54, 0.56)';
-      hCtx.lineWidth = 2.4;
-    } else if (isMinorSeptum) {
-      ctx.strokeStyle = 'rgba(84, 18, 32, 0.34)';
-      ctx.lineWidth = 2.2;
-      hCtx.strokeStyle = 'rgba(66, 66, 66, 0.45)';
-      hCtx.lineWidth = 2.2;
-    } else {
-      ctx.strokeStyle = i % 2 === 0 ? 'rgba(174, 70, 88, 0.28)' : 'rgba(118, 30, 46, 0.32)';
-      ctx.lineWidth = 3.4;
-      hCtx.strokeStyle = 'rgba(212, 212, 212, 0.38)';
-      hCtx.lineWidth = 3.2;
-    }
-
+    ctx.strokeStyle = i % 2 === 0 ? 'rgba(228, 154, 168, 0.07)' : 'rgba(134, 46, 64, 0.09)';
+    ctx.lineWidth = 3.2;
     ctx.beginPath();
     ctx.moveTo(chinX, chinY);
     ctx.quadraticCurveTo(cx, cy, ex, ey);
     ctx.stroke();
 
+    hCtx.strokeStyle = i % 2 === 0 ? 'rgba(156, 156, 156, 0.18)' : 'rgba(108, 108, 108, 0.18)';
+    hCtx.lineWidth = 3.0;
     hCtx.beginPath();
     hCtx.moveTo(chinX, chinY);
     hCtx.quadraticCurveTo(cx, cy, ex, ey);
     hCtx.stroke();
   }
 
-  // 2. Transverse & Vertical Intrinsic Muscle Stippling (cut ends of transverse fascicles across the upper dome)
-  for (let i = 0; i < 2400; i++) {
-    const px = size * (0.14 + rand() * 0.64);
-    const py = size * (0.24 + rand() * 0.40);
-    const rad = 1.3 + rand() * 2.4;
-    const bright = rand() > 0.52;
-    ctx.fillStyle = bright ? 'rgba(228, 152, 166, 0.16)' : 'rgba(84, 18, 32, 0.20)';
+  // Fine organic fleshy micro-grain across interior
+  for (let i = 0; i < 1200; i++) {
+    const px = rand() * size;
+    const py = rand() * size;
+    const rad = 1.0 + rand() * 2.2;
+    ctx.fillStyle = rand() > 0.5 ? 'rgba(232, 162, 176, 0.07)' : 'rgba(126, 40, 58, 0.07)';
     ctx.beginPath();
     ctx.arc(px, py, rad, 0, Math.PI * 2);
     ctx.fill();
-
-    hCtx.fillStyle = bright ? 'rgba(225, 225, 225, 0.28)' : 'rgba(72, 72, 72, 0.28)';
-    hCtx.beginPath();
-    hCtx.arc(px, py, rad * 1.1, 0, Math.PI * 2);
-    hCtx.fill();
   }
-
-  // 3. Horizontal Geniohyoid & Mylohyoid floor muscle strap (chin -> hyoid along lower band py = 0.63..0.73)
-  const hyoidX = size * 0.74;
-  const hyoidY = size * 0.70;
-  for (let k = 0; k < 22; k++) {
-    const offY = k * 3.8;
-    const isFascia = k === 0 || k === 11;
-    ctx.strokeStyle = isFascia
-      ? 'rgba(244, 206, 212, 0.52)'
-      : k % 2 === 0
-        ? 'rgba(136, 36, 54, 0.45)'
-        : 'rgba(184, 82, 98, 0.36)';
-    ctx.lineWidth = isFascia ? 3.2 : 2.8;
-    ctx.beginPath();
-    ctx.moveTo(chinX - 18, chinY + offY);
-    ctx.quadraticCurveTo(
-      (chinX + hyoidX) * 0.5,
-      (chinY + hyoidY) * 0.5 + offY + 6,
-      hyoidX + 35,
-      hyoidY + offY * 0.85
-    );
-    ctx.stroke();
-
-    hCtx.strokeStyle = isFascia ? 'rgba(38,38,38,0.70)' : 'rgba(215,215,215,0.42)';
-    hCtx.lineWidth = isFascia ? 3.2 : 2.6;
-    hCtx.beginPath();
-    hCtx.moveTo(chinX - 18, chinY + offY);
-    ctx.quadraticCurveTo(
-      (chinX + hyoidX) * 0.5,
-      (chinY + hyoidY) * 0.5 + offY + 6,
-      hyoidX + 35,
-      hyoidY + offY * 0.85
-    );
-    hCtx.stroke();
-  }
-
-  // Soft pale tendinous highlight right at the genial tubercle origin
-  const tendonGrad = ctx.createRadialGradient(chinX, chinY, 2, chinX, chinY, 28);
-  tendonGrad.addColorStop(0.0, 'rgba(242, 208, 214, 0.46)');
-  tendonGrad.addColorStop(0.5, 'rgba(222, 164, 176, 0.18)');
-  tendonGrad.addColorStop(1.0, 'rgba(222, 164, 176, 0)');
-  ctx.fillStyle = tendonGrad;
-  ctx.beginPath();
-  ctx.arc(chinX, chinY, 28, 0, Math.PI * 2);
-  ctx.fill();
 
   const sagMap = new THREE.CanvasTexture(sagCanvas);
   sagMap.colorSpace = THREE.SRGBColorSpace;
-  sagMap.anisotropy = 8;
-  const sagNormal = heightCanvasToNormalTexture(sagHCanvas, 2.4);
+  sagMap.anisotropy = 4;
+  const sagNormal = heightCanvasToNormalTexture(sagHCanvas, 0.80);
 
-  // ---- B. 512x512 BILATERAL CORONAL CROSS-SECTION (Central Lingual Septum + Transverse/Vertical Muscle) ----
+  // ---- B. 512x512 SOFT BILATERAL CORONAL CROSS-SECTION (Subtle Lingual Septum) ----
   const cSize = 512;
   const { canvas: corCanvas, ctx: cCtx } = createCanvas(cSize);
   const { canvas: corHCanvas, ctx: chCtx } = createCanvas(cSize);
 
-  const cBg = cCtx.createRadialGradient(cSize * 0.5, cSize * 0.48, 12, cSize * 0.5, cSize * 0.48, cSize * 0.46);
-  cBg.addColorStop(0.0, '#b3465a');
-  cBg.addColorStop(0.55, '#9d3548');
-  cBg.addColorStop(1.0, '#85283a');
+  const cBg = cCtx.createRadialGradient(cSize * 0.5, cSize * 0.48, 14, cSize * 0.5, cSize * 0.48, cSize * 0.48);
+  cBg.addColorStop(0.0, '#c8667a');
+  cBg.addColorStop(0.58, '#ba556a');
+  cBg.addColorStop(1.0, '#a64459');
   cCtx.fillStyle = cBg;
   cCtx.fillRect(0, 0, cSize, cSize);
 
   chCtx.fillStyle = '#808080';
   chCtx.fillRect(0, 0, cSize, cSize);
 
-  // Symmetric bilateral transverse & vertical intrinsic muscle fibers radiating from central septum
-  for (let side of [-1, 1]) {
-    for (let i = 0; i < 42; i++) {
-      const ty = i / 41;
-      const sy = cSize * (0.24 + ty * 0.46);
-      const isSeptum = i % 5 === 0;
-      cCtx.strokeStyle = isSeptum
-        ? 'rgba(236, 186, 196, 0.30)'
-        : i % 2 === 0
-          ? 'rgba(112, 26, 42, 0.38)'
-          : 'rgba(182, 82, 98, 0.28)';
-      cCtx.lineWidth = isSeptum ? 2.0 : 3.0;
-      cCtx.beginPath();
-      cCtx.moveTo(cSize * 0.5, sy);
-      cCtx.quadraticCurveTo(
-        cSize * (0.5 + side * 0.16),
-        sy - 14 + ty * 28,
-        cSize * (0.5 + side * 0.36),
-        sy - 20 + ty * 44
-      );
-      cCtx.stroke();
-
-      chCtx.strokeStyle = isSeptum ? 'rgba(54,54,54,0.58)' : 'rgba(214,214,214,0.42)';
-      chCtx.lineWidth = 2.6;
-      chCtx.beginPath();
-      chCtx.moveTo(cSize * 0.5, sy);
-      chCtx.quadraticCurveTo(
-        cSize * (0.5 + side * 0.16),
-        sy - 14 + ty * 28,
-        cSize * (0.5 + side * 0.36),
-        sy - 20 + ty * 44
-      );
-      chCtx.stroke();
-    }
+  // Whisper-soft organic bilateral tissue grain
+  for (let i = 0; i < 900; i++) {
+    const x = rand() * cSize;
+    const y = rand() * cSize;
+    const r = 1.2 + rand() * 2.4;
+    cCtx.fillStyle = rand() > 0.5 ? 'rgba(232, 164, 178, 0.08)' : 'rgba(128, 42, 60, 0.08)';
+    cCtx.beginPath();
+    cCtx.arc(x, y, r, 0, Math.PI * 2);
+    cCtx.fill();
   }
 
-  // Central vertical pale fibrous Lingual Septum (septum linguae) at u = 0.50
-  const sepGrad = cCtx.createLinearGradient(cSize * 0.484, 0, cSize * 0.516, 0);
-  sepGrad.addColorStop(0.0, 'rgba(244, 214, 220, 0)');
-  sepGrad.addColorStop(0.5, 'rgba(244, 214, 220, 0.72)');
-  sepGrad.addColorStop(1.0, 'rgba(244, 214, 220, 0)');
+  // Subtle central pale Lingual Septum hint (natural, not stark white)
+  const sepGrad = cCtx.createLinearGradient(cSize * 0.488, 0, cSize * 0.512, 0);
+  sepGrad.addColorStop(0.0, 'rgba(238, 194, 204, 0)');
+  sepGrad.addColorStop(0.5, 'rgba(238, 194, 204, 0.24)');
+  sepGrad.addColorStop(1.0, 'rgba(238, 194, 204, 0)');
   cCtx.fillStyle = sepGrad;
-  cCtx.fillRect(cSize * 0.484, cSize * 0.26, cSize * 0.032, cSize * 0.44);
-
-  chCtx.fillStyle = 'rgba(42, 42, 42, 0.72)';
-  chCtx.fillRect(cSize * 0.494, cSize * 0.26, cSize * 0.012, cSize * 0.44);
+  cCtx.fillRect(cSize * 0.488, cSize * 0.28, cSize * 0.024, cSize * 0.40);
 
   const corMap = new THREE.CanvasTexture(corCanvas);
   corMap.colorSpace = THREE.SRGBColorSpace;
   corMap.anisotropy = 4;
-  const corNormal = heightCanvasToNormalTexture(corHCanvas, 2.0);
+  const corNormal = heightCanvasToNormalTexture(corHCanvas, 0.70);
 
   return {
     sagittal: { map: sagMap, normalMap: sagNormal },

@@ -299,55 +299,57 @@ export class TongueMesh {
     const backBulge = Math.max(0.0, -backZ * 0.50 + throatRetract * 0.60);
 
     // ---- 1. DORSAL + POSTERIOR PHARYNGEAL ARCH CONTOUR (7 MRI-calibrated stations) ----
-    // Vallecula / Epiglottis base -> vertical pharyngeal root -> full rounded dome -> plump tip!
+    // Natural real-human speech MRI tongue profile:
+    // Smooth convex dome in mid/posterior oral cavity + supple curved anterior blade & rounded tip!
     const d0Y = -0.335;
     const d0Z = -0.135 - throatRetract * 0.062;
     this._dorsalPts[0].set(0, d0Y, d0Z);
     this._dorsalPts[1].set(
       0,
-      -0.135 + pose.backY * 0.28,
-      -0.168 + backZ * 0.64 - throatRetract * 0.072 - backBulge * 0.015
+      -0.140 + pose.backY * 0.28,
+      -0.165 + backZ * 0.64 - throatRetract * 0.072 - backBulge * 0.015
     );
     this._dorsalPts[2].set(
       0,
-      0.098 + pose.backY * 0.80 + backBulge * 0.018,
-      -0.078 + backZ * 0.80 - throatRetract * 0.035
+      0.088 + pose.backY * 0.80 + backBulge * 0.018,
+      -0.075 + backZ * 0.80 - throatRetract * 0.035
     );
     this._dorsalPts[3].set(
       0,
-      0.145 + pose.midY * 0.74 - jawDrop * 0.24,
-      0.145 + backZ * 0.20
+      0.132 + pose.midY * 0.74 - jawDrop * 0.24,
+      0.140 + backZ * 0.20
     );
-    this._dorsalPts[4].set(
-      0,
-      0.102 + pose.bladeY * 0.76 - jawDrop * 0.30 + trill * 0.45,
-      0.362 + tipZ * 0.34
-    );
-    const d5Y = 0.044 + pose.tipY * 0.78 + pose.bladeY * 0.16 + pose.curl * 0.032 - jawDrop * 0.24 + trill * 0.8;
-    const d5Z = 0.520 + tipZ * 0.70 - pose.curl * 0.020;
+    const d4Y = 0.090 + pose.bladeY * 0.74 - jawDrop * 0.30 + trill * 0.45;
+    const d4Z = 0.355 + tipZ * 0.32;
+    this._dorsalPts[4].set(0, d4Y, d4Z);
+
+    const d5Y = 0.038 + pose.tipY * 0.76 + pose.bladeY * 0.16 + pose.curl * 0.032 - jawDrop * 0.24 + trill * 0.8;
+    const d5Z = 0.515 + tipZ * 0.70 - pose.curl * 0.020;
     this._dorsalPts[5].set(0, d5Y, d5Z);
 
-    const tipTopY = 0.004 + pose.tipY * 0.86 + pose.curl * 0.048 - jawDrop * 0.20 + trill;
+    const tipTopY = 0.002 + pose.tipY * 0.86 + pose.curl * 0.048 - jawDrop * 0.20 + trill;
     const tipTopZ = 0.586 + tipZ * 0.80 - pose.curl * 0.032;
     this._dorsalPts[6].set(0, tipTopY, tipTopZ);
 
-    // ---- 2. VENTRAL FLOOR-TO-SUBLINGUAL CONTOUR (6 MRI-calibrated stations) ----
-    // Anchored solidly along the floor of mouth from Hyoid -> Geniohyoid -> Inner Chin,
-    // then curving upward gracefully ONLY under the free anterior blade & rounded tip!
+    // ---- 2. VENTRAL FLOOR-TO-FREE-BLADE CONTOUR (6 MRI-calibrated stations) ----
+    // Posterior & mid muscular body anchors solidly down to hyoid & floor of mouth (z = -0.13..+0.26),
+    // while the anterior 1/3 (blade + tip) curves freely as a real flexible ~1cm fleshy tongue tip
+    // leaving a natural sublingual hollow behind the lower incisors (ZERO giant triangular fan/wedge!)
     this._ventralPts[0].set(0, d0Y, d0Z);
-    this._ventralPts[1].set(0, -0.292 - jawDrop * 0.22, 0.025 + backZ * 0.12);
-    this._ventralPts[2].set(0, -0.248 - jawDrop * 0.40, 0.225 + backZ * 0.06);
-    this._ventralPts[3].set(0, -0.212 - jawDrop * 0.46, 0.392 + tipZ * 0.07);
-
-    // Smooth curved anatomical sublingual recess under the free anterior blade
-    // Creates a natural S-curved underside behind the lower incisors when the tip lifts (ت/د/ط/ن/ل)!
-    const sublingualY = Math.min(
-      d5Y - 0.062,
-      THREE.MathUtils.lerp(-0.155 - jawDrop * 0.38, d5Y - 0.072, 0.34)
+    this._ventralPts[1].set(0, -0.292 - jawDrop * 0.22, 0.015 + backZ * 0.12);
+    this._ventralPts[2].set(0, -0.242 - jawDrop * 0.38, 0.185 + backZ * 0.06);
+    // Anterior frenulum/genioglossus floor attachment sits tucked back behind lower gum (z ~ 0.30),
+    // so lifting the tip on ت/د/ط/ن/ل curves cleanly upward like a real human tongue!
+    this._ventralPts[3].set(
+      0,
+      Math.min(d4Y - 0.115, -0.178 - jawDrop * 0.36 + Math.max(0, pose.tipY) * 0.14),
+      0.325 + tipZ * 0.16
     );
-    this._ventralPts[4].set(0, sublingualY, 0.495 + tipZ * 0.44);
+    // Free flexible underside of the anterior blade (~6-8mm thick fleshy ribbon!)
+    const bladeUnderY = Math.max(-0.185 - jawDrop * 0.35, d5Y - 0.072);
+    this._ventralPts[4].set(0, bladeUnderY, 0.482 + tipZ * 0.58);
 
-    // Soft fleshy underside of apex just behind the rounded tip semicircle
+    // Soft rounded fleshy underside of apex just behind the semicircular tip
     this._ventralPts[5].set(0, tipTopY - 0.044, tipTopZ - 0.022);
 
     const posAttr = this.geometry.attributes.position;
