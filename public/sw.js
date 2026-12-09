@@ -1,4 +1,4 @@
-const CACHE_NAME = 'makhraj-3d-v8';
+const CACHE_NAME = 'makhraj-3d-v9';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
@@ -9,6 +9,7 @@ self.addEventListener('install', (event) => {
         './favicon.svg',
         './manifest.webmanifest',
         './models/anatomy_head_1to1.glb',
+        './models/tongue_1to1.glb',
         './models/facecap.glb',
         './basis/basis_transcoder.js',
         './basis/basis_transcoder.wasm',
