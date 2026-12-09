@@ -116,7 +116,7 @@ export class TongueMesh {
   _loadMRITongueGLB() {
     const loader = new GLTFLoader();
     loader.load(
-      './models/tongue_1to1.glb?v=3',
+      './models/tongue_1to1.glb?v=4',
       (gltf) => {
         let srcGeo = null;
         gltf.scene.traverse((child) => {
@@ -170,14 +170,14 @@ export class TongueMesh {
         rawW[b] = Math.exp(-(dz * dz + dy * dy) / (2.0 * sigma * sigma));
       }
 
-      // Weld the ventral muscular floor base (y < -0.08, z in [-0.08, +0.48]) smoothly to Bone 6
-      // (tongue_floor_anchor) which rotates 1:1 with lowerJawContainer & floor_of_mouth!
-      // Keeps the bottom of the real MRI tongue physically attached to the floor of mouth on ALL 29 letters!
+      // Weld the central-ventral muscular root smoothly to Bone 6 (tongue_floor_anchor)
+      // while letting the sleeker lateral underside & free anterior blade flex organically!
       const floorZEnv =
-        THREE.MathUtils.smoothstep(z, -0.10, 0.04) *
-        (1.0 - THREE.MathUtils.smoothstep(z, 0.36, 0.52));
-      const floorYEnv = THREE.MathUtils.smoothstep(-y, 0.08, 0.25);
-      const floorAnchor = floorZEnv * floorYEnv;
+        THREE.MathUtils.smoothstep(z, -0.08, 0.06) *
+        (1.0 - THREE.MathUtils.smoothstep(z, 0.30, 0.46));
+      const floorYEnv = THREE.MathUtils.smoothstep(-y, 0.07, 0.19);
+      const floorXEnv = 1.0 - THREE.MathUtils.smoothstep(Math.abs(x), 0.10, 0.22);
+      const floorAnchor = floorZEnv * floorYEnv * (0.45 + 0.55 * floorXEnv);
 
       if (floorAnchor > 0.001) {
         // Blend smoothly up to 96% floor-weld right at the lowest ventral rim!
