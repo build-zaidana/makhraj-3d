@@ -317,6 +317,50 @@ function showToast(msg) {
   toastTimer = setTimeout(() => elToast.classList.remove('show'), 2400);
 }
 
+// ---------------------------------------------------------------
+// Playful "correct answer" celebration: confetti + a big gold star
+// (CSS-only pieces; respects prefers-reduced-motion)
+// ---------------------------------------------------------------
+const celebrationLayer = document.getElementById('celebration-layer');
+const CELEBRATION_COLORS = ['#ffc93c', '#3fae5a', '#58c4f0', '#ff7a59', '#ef5f8a', '#7fd9b0'];
+let celebrationTimer = null;
+
+function celebrateCorrect() {
+  if (!celebrationLayer) return;
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+
+  clearTimeout(celebrationTimer);
+  celebrationLayer.innerHTML = '';
+
+  const star = document.createElement('span');
+  star.className = 'star-burst';
+  star.textContent = '★';
+  celebrationLayer.appendChild(star);
+
+  const pieceCount = 28;
+  for (let i = 0; i < pieceCount; i += 1) {
+    const piece = document.createElement('i');
+    piece.className = 'confetti';
+    const angle = (Math.PI * 2 * i) / pieceCount + Math.random() * 0.35;
+    const distance = 120 + Math.random() * 190;
+    piece.style.setProperty('--dx', `${Math.cos(angle) * distance}px`);
+    piece.style.setProperty('--dy', `${Math.sin(angle) * distance + 100}px`);
+    piece.style.setProperty('--rot', `${Math.round(Math.random() * 720 - 360)}deg`);
+    piece.style.background = CELEBRATION_COLORS[i % CELEBRATION_COLORS.length];
+    piece.style.animationDelay = `${Math.random() * 0.09}s`;
+    if (i % 3 === 0) {
+      piece.style.width = '9px';
+      piece.style.height = '9px';
+      piece.style.borderRadius = '50%';
+    }
+    celebrationLayer.appendChild(piece);
+  }
+
+  celebrationTimer = setTimeout(() => {
+    celebrationLayer.innerHTML = '';
+  }, 1800);
+}
+
 // ============================================================================
 // 4. Organ Explorer (Click Any 3D Organ Pin -> Jump to Its Letters!)
 // ============================================================================
@@ -356,12 +400,12 @@ function applyTheme(theme, persist = true) {
   state.theme = isLight ? 'light' : 'dark';
   document.documentElement.dataset.theme = state.theme;
   if (metaThemeColor) {
-    metaThemeColor.setAttribute('content', isLight ? '#e8e8e2' : '#101010');
+    metaThemeColor.setAttribute('content', isLight ? '#bfe9ff' : '#0b1736');
   }
 
   iconMoon.classList.toggle('hidden', !isLight);
   iconSun.classList.toggle('hidden', isLight);
-  if (elThemeLabel) elThemeLabel.textContent = isLight ? 'Gelap' : 'Terang';
+  if (elThemeLabel) elThemeLabel.textContent = isLight ? 'Malam' : 'Siang';
 
   sceneManager.setTheme(state.theme);
   outerHead.setTheme(state.theme);
@@ -524,7 +568,7 @@ async function handleCompareAudioAB() {
 function updateMasteryPillUI() {
   const mastered = store.isMastered(state.activeLetter.id);
   btnMarkMastered.classList.toggle('mastered', mastered);
-  elMasteryLabel.textContent = mastered ? 'Sudah Paham' : 'Tandai Paham';
+  elMasteryLabel.textContent = mastered ? 'Sudah Bisa!' : 'Tandai Sudah Bisa';
 }
 
 function updateProgressUI() {
@@ -535,15 +579,15 @@ function updateProgressUI() {
   elProgressFill.style.width = `${Math.round((masteredCount / total) * 100)}%`;
 
   if (masteredCount === 0 && learnedCount === 0) {
-    elProgressEncouragement.textContent = 'Progres Belajar — Yuk mulai!';
+    elProgressEncouragement.textContent = 'Ayo mulai petualanganmu!';
   } else if (masteredCount < 10) {
-    elProgressEncouragement.textContent = `${learnedCount} huruf dilatih · terus semangat!`;
+    elProgressEncouragement.textContent = `${learnedCount} huruf sudah dilatih. Semangat!`;
   } else if (masteredCount < 20) {
     elProgressEncouragement.textContent = 'Sudah makin mantap!';
   } else if (masteredCount < total) {
-    elProgressEncouragement.textContent = 'Tinggal sedikit lagi dikuasai semua!';
+    elProgressEncouragement.textContent = 'Sedikit lagi, semua huruf bisa!';
   } else {
-    elProgressEncouragement.textContent = 'MasyaAllah, semua 29 huruf dikuasai!';
+    elProgressEncouragement.textContent = 'Hebat! Semua 29 huruf sudah bisa!';
   }
 
   elStrip.querySelectorAll('.letter-tile').forEach((tile) => {
@@ -1085,6 +1129,7 @@ function loadNextQuizQuestion(playSound = true) {
   elQuizMystery.textContent = q.mode === 'letter' ? '?' : q.letter.char;
   elQuizPrompt.textContent = q.prompt;
   elQuizFeedback.classList.add('hidden');
+  elQuizFeedback.classList.remove('is-correct', 'is-wrong');
   btnQuizNext.classList.add('hidden');
 
   elQuizOptions.innerHTML = '';
@@ -1143,14 +1188,17 @@ function handleQuizAnswer(selectedValue) {
   });
 
   elQuizFeedbackTitle.textContent = isCorrect
-    ? `Tepat sekali — ${letter.phonetic} (${letter.char}) dari ${cat.friendlyName}`
-    : `Hampir tepat! Jawabannya ${letter.phonetic} (${letter.char}) dari ${cat.friendlyName}`;
+    ? `Hebat! ${letter.phonetic} (${letter.char}) dari ${cat.friendlyName}`
+    : `Hampir benar! Jawabannya ${letter.phonetic} (${letter.char}) dari ${cat.friendlyName}`;
   elQuizFeedbackBody.textContent = `${letter.howTo}`;
   elQuizFeedback.classList.remove('hidden');
+  elQuizFeedback.classList.toggle('is-correct', isCorrect);
+  elQuizFeedback.classList.toggle('is-wrong', !isCorrect);
+  if (isCorrect) celebrateCorrect();
 
   btnQuizNext.textContent = roundComplete
-    ? 'Lihat Ringkasan Sesi'
-    : 'Lanjut ke Soal Berikutnya';
+    ? 'Lihat Hasil'
+    : 'Soal Berikutnya';
   btnQuizNext.classList.remove('hidden');
 }
 
@@ -1210,11 +1258,12 @@ btnStartAlif.addEventListener('click', () => {
 btnMarkMastered.addEventListener('click', () => {
   const nowMastered = store.toggleMastered(state.activeLetter.id);
   updateProgressUI();
-  showToast(
-    nowMastered
-      ? `Huruf ${state.activeLetter.phonetic} (${state.activeLetter.char}) ditandai sudah dikuasai`
-      : `Tanda dikuasai pada ${state.activeLetter.phonetic} dibatalkan`
-  );
+  if (nowMastered) {
+    celebrateCorrect();
+    showToast(`Hebat! Huruf ${state.activeLetter.phonetic} (${state.activeLetter.char}) sudah bisa!`);
+  } else {
+    showToast(`Tanda "sudah bisa" pada ${state.activeLetter.phonetic} dilepas`);
+  }
 });
 
 btnCompareMorph.addEventListener('click', toggleCompareMorph);
@@ -1240,7 +1289,7 @@ btnCurrPracticeWeak.addEventListener('click', () => {
 btnTheme.addEventListener('click', () => {
   const next = state.theme === 'light' ? 'dark' : 'light';
   applyTheme(next, true);
-  showToast(next === 'light' ? 'Beralih ke Mode Terang' : 'Beralih ke Mode Gelap');
+  showToast(next === 'light' ? 'Beralih ke Mode Siang' : 'Beralih ke Mode Malam');
 });
 
 quizModeButtons.forEach((btn) => {
@@ -1378,7 +1427,7 @@ btnResetProgress.addEventListener('click', () => {
   store.resetProgress();
   updateProgressUI();
   updateQuizStatsUI();
-  showToast('Progres belajar direset');
+  showToast('Belajar dimulai dari awal lagi');
 });
 
 const stepLetter = (delta) => {

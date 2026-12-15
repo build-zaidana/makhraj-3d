@@ -758,3 +758,235 @@ export function createPedestalTextures() {
   const normalMap = heightCanvasToNormalTexture(heightCanvas, 1.8);
   return { map, normalMap };
 }
+
+/**
+ * Ceria Alam panorama backdrop (2048×1024 equirectangular).
+ * Light: sunny blue sky, fluffy clouds, layered green hills & tiny flowers.
+ * Dark: dreamy night sky with stars, a warm moon and deep green hills.
+ */
+export function createSkyBackdropTexture(theme = 'light') {
+  const width = 2048;
+  const height = 1024;
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  const isLight = theme !== 'dark';
+  const horizon = height * 0.57;
+
+  if (isLight) {
+    const sky = ctx.createLinearGradient(0, 0, 0, horizon);
+    sky.addColorStop(0, '#4fb9ec');
+    sky.addColorStop(0.5, '#93d9f8');
+    sky.addColorStop(0.86, '#c9efff');
+    sky.addColorStop(1, '#ecfbff');
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, width, horizon);
+
+    // Warm sun with a soft halo
+    const sunX = width * 0.77;
+    const sunY = height * 0.2;
+    const halo = ctx.createRadialGradient(sunX, sunY, 12, sunX, sunY, 230);
+    halo.addColorStop(0, 'rgba(255, 248, 200, 1)');
+    halo.addColorStop(0.26, 'rgba(255, 226, 128, 0.85)');
+    halo.addColorStop(1, 'rgba(255, 226, 128, 0)');
+    ctx.fillStyle = halo;
+    ctx.fillRect(sunX - 240, sunY - 240, 480, 480);
+    ctx.fillStyle = '#fff6c2';
+    ctx.beginPath();
+    ctx.arc(sunX, sunY, 62, 0, Math.PI * 2);
+    ctx.fill();
+
+    const cloud = (x, y, scale, alpha) => {
+      for (const offset of [-width, 0, width]) {
+        ctx.save();
+        ctx.translate(x + offset, y);
+        ctx.scale(scale, scale);
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 112, 36, 0, 0, Math.PI * 2);
+        ctx.ellipse(-54, -16, 46, 40, 0, 0, Math.PI * 2);
+        ctx.ellipse(22, -32, 58, 48, 0, 0, Math.PI * 2);
+        ctx.ellipse(80, -6, 40, 32, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    };
+    cloud(width * 0.1, height * 0.33, 1.05, 0.92);
+    cloud(width * 0.38, height * 0.2, 0.78, 0.8);
+    cloud(width * 0.58, height * 0.38, 1.18, 0.88);
+    cloud(width * 0.9, height * 0.27, 0.7, 0.74);
+
+    const ground = ctx.createLinearGradient(0, horizon, 0, height);
+    ground.addColorStop(0, '#b9e98e');
+    ground.addColorStop(0.32, '#98d76d');
+    ground.addColorStop(1, '#74bb4f');
+    ctx.fillStyle = ground;
+    ctx.fillRect(0, horizon, width, height - horizon);
+
+    const hill = (baseY, amplitude, color, phase) => {
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.moveTo(0, height);
+      for (let x = 0; x <= width; x += 8) {
+        const wave =
+          Math.sin((x / width) * Math.PI * 4 + phase) * amplitude +
+          Math.sin((x / width) * Math.PI * 8 + phase * 2) * amplitude * 0.32;
+        ctx.lineTo(x, baseY - wave);
+      }
+      ctx.lineTo(width, height);
+      ctx.closePath();
+      ctx.fill();
+    };
+    hill(horizon + 18, 52, '#b4ea8a', 0.6);
+    hill(horizon + 108, 74, '#8fd264', 1.9);
+    hill(horizon + 224, 58, '#76c14f', 3.2);
+
+    // Friendly little trees along the meadow
+    const tree = (x, baseY, scale, leafColor) => {
+      ctx.fillStyle = '#90643c';
+      ctx.fillRect(x - 4 * scale, baseY - 30 * scale, 8 * scale, 34 * scale);
+      ctx.fillStyle = leafColor;
+      ctx.beginPath();
+      ctx.arc(x, baseY - 44 * scale, 24 * scale, 0, Math.PI * 2);
+      ctx.arc(x - 19 * scale, baseY - 32 * scale, 16 * scale, 0, Math.PI * 2);
+      ctx.arc(x + 19 * scale, baseY - 32 * scale, 16 * scale, 0, Math.PI * 2);
+      ctx.fill();
+    };
+    tree(width * 0.06, horizon + 96, 1.15, '#4f9e3a');
+    tree(width * 0.16, horizon + 70, 0.85, '#63b34a');
+    tree(width * 0.84, horizon + 88, 1.0, '#4f9e3a');
+    tree(width * 0.94, horizon + 64, 0.8, '#6abe52');
+    tree(width * 0.34, horizon + 64, 0.7, '#63b34a');
+    tree(width * 0.7, horizon + 60, 0.65, '#6abe52');
+
+    // Soft grass blades
+    ctx.globalAlpha = 0.22;
+    ctx.strokeStyle = '#4f9e3a';
+    ctx.lineWidth = 2;
+    for (let i = 0; i < 520; i += 1) {
+      const x = Math.random() * width;
+      const y = horizon + 50 + Math.random() * (height - horizon - 56);
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.quadraticCurveTo(x + 4, y - 9, x + 1, y - 18);
+      ctx.stroke();
+    }
+
+    // Tiny friendly flowers
+    ctx.globalAlpha = 0.9;
+    const petals = ['#fff6c9', '#ffd1dc', '#ffffff', '#ffe08a'];
+    for (let i = 0; i < 150; i += 1) {
+      const x = Math.random() * width;
+      const y = horizon + 26 + Math.random() * (height - horizon - 60);
+      const flowerColor = petals[i % petals.length];
+      ctx.fillStyle = flowerColor;
+      for (let p = 0; p < 4; p += 1) {
+        const angle = (p / 4) * Math.PI * 2;
+        ctx.beginPath();
+        ctx.arc(x + Math.cos(angle) * 3.4, y + Math.sin(angle) * 3.4, 2.6, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = '#ffc93c';
+      ctx.beginPath();
+      ctx.arc(x, y, 2.0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  } else {
+    const sky = ctx.createLinearGradient(0, 0, 0, horizon);
+    sky.addColorStop(0, '#070f26');
+    sky.addColorStop(0.55, '#10254b');
+    sky.addColorStop(1, '#254a66');
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, width, horizon);
+
+    // Stars
+    for (let i = 0; i < 320; i += 1) {
+      const x = Math.random() * width;
+      const y = Math.random() * horizon * 0.92;
+      const radius = Math.random() * 1.8 + 0.4;
+      ctx.globalAlpha = 0.35 + Math.random() * 0.65;
+      ctx.fillStyle = i % 9 === 0 ? '#ffe9a8' : '#ffffff';
+      ctx.beginPath();
+      ctx.arc(x, y, radius, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+
+    // Friendly full moon
+    const moonX = width * 0.76;
+    const moonY = height * 0.19;
+    const halo = ctx.createRadialGradient(moonX, moonY, 10, moonX, moonY, 190);
+    halo.addColorStop(0, 'rgba(255, 244, 198, 0.95)');
+    halo.addColorStop(0.3, 'rgba(255, 236, 170, 0.4)');
+    halo.addColorStop(1, 'rgba(255, 236, 170, 0)');
+    ctx.fillStyle = halo;
+    ctx.fillRect(moonX - 200, moonY - 200, 400, 400);
+    ctx.fillStyle = '#fff3bf';
+    ctx.beginPath();
+    ctx.arc(moonX, moonY, 54, 0, Math.PI * 2);
+    ctx.fill();
+
+    const cloud = (x, y, scale, alpha) => {
+      for (const offset of [-width, 0, width]) {
+        ctx.save();
+        ctx.translate(x + offset, y);
+        ctx.scale(scale, scale);
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = '#7fa7d6';
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 112, 34, 0, 0, Math.PI * 2);
+        ctx.ellipse(-48, -16, 42, 34, 0, 0, Math.PI * 2);
+        ctx.ellipse(26, -28, 52, 42, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    };
+    cloud(width * 0.16, height * 0.4, 1.05, 0.28);
+    cloud(width * 0.62, height * 0.33, 0.9, 0.22);
+
+    const ground = ctx.createLinearGradient(0, horizon, 0, height);
+    ground.addColorStop(0, '#1e4a37');
+    ground.addColorStop(0.5, '#173a2c');
+    ground.addColorStop(1, '#0e251d');
+    ctx.fillStyle = ground;
+    ctx.fillRect(0, horizon, width, height - horizon);
+
+    const hill = (baseY, amplitude, color, phase) => {
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.moveTo(0, height);
+      for (let x = 0; x <= width; x += 8) {
+        const wave =
+          Math.sin((x / width) * Math.PI * 4 + phase) * amplitude +
+          Math.sin((x / width) * Math.PI * 8 + phase * 2) * amplitude * 0.32;
+        ctx.lineTo(x, baseY - wave);
+      }
+      ctx.lineTo(width, height);
+      ctx.closePath();
+      ctx.fill();
+    };
+    hill(horizon + 12, 34, '#245540', 0.6);
+    hill(horizon + 84, 52, '#1d4836', 1.9);
+    hill(horizon + 178, 44, '#173b2d', 3.2);
+
+    // Fireflies among the grass
+    for (let i = 0; i < 70; i += 1) {
+      const x = Math.random() * width;
+      const y = horizon + 40 + Math.random() * (height - horizon - 70);
+      ctx.globalAlpha = 0.4 + Math.random() * 0.5;
+      ctx.fillStyle = i % 3 === 0 ? '#ffd166' : '#9ff0c8';
+      ctx.beginPath();
+      ctx.arc(x, y, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.needsUpdate = true;
+  return texture;
+}
