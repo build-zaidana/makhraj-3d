@@ -118,6 +118,7 @@ const state = {
   activeFilter: 'all',
   activeTab: 'learn', // 'learn' | 'controls' | 'quiz'
   theme: savedPrefs.theme === 'dark' ? 'dark' : 'light',
+  voice: savedPrefs.voice === 'female' ? 'female' : 'male',
   autoCamera: savedPrefs.autoCamera,
   slowMotion: false,
   loopPractice: false,
@@ -222,6 +223,7 @@ const btnDemoPlay = document.getElementById('btn-demo-play');
 const btnDemoView = document.getElementById('btn-demo-view');
 const btnDemoSlice = document.getElementById('btn-demo-slice');
 const btnDemoShowUI = document.getElementById('btn-demo-show-ui');
+const voiceButtons = document.querySelectorAll('[data-voice]');
 
 // Studio Quick-Bar
 const qbtnFocus = document.getElementById('qbtn-focus');
@@ -1388,6 +1390,32 @@ btnFocus3D.addEventListener('click', () => {
 if (btnDemoShowUI) {
   btnDemoShowUI.addEventListener('click', () => setDemoMode(false, { recenter: true }));
 }
+function applyVoice(voice, persist = true, { preview = false, announce = true } = {}) {
+  const normalized = voice === 'female' ? 'female' : 'male';
+  state.voice = normalized;
+  audioManager.setVoice(normalized);
+  voiceButtons.forEach((btn) => {
+    const isActive = btn.dataset.voice === normalized;
+    btn.classList.toggle('active', isActive);
+    btn.setAttribute('aria-pressed', String(isActive));
+  });
+  if (persist) store.updatePref('voice', normalized);
+  if (preview) {
+    if (announce) {
+      showToast(normalized === 'female' ? 'Suara Wanita aktif' : 'Suara Pria aktif');
+    }
+    triggerPronounce();
+  }
+}
+
+voiceButtons.forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const nextVoice = btn.dataset.voice;
+    const changed = nextVoice !== state.voice;
+    applyVoice(nextVoice, true, { preview: true, announce: changed });
+  });
+});
+
 if (btnDemoPlay) {
   btnDemoPlay.addEventListener('click', () => triggerPronounce());
 }
@@ -1614,6 +1642,9 @@ window.addEventListener('keydown', (e) => {
   } else if (e.key === 'f' || e.key === 'F') {
     const preset = state.activeLetter?.cameraPreset || 'side';
     setActiveCamPreset(preset);
+  } else if ((e.key === 'v' || e.key === 'V') && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    const nextVoice = state.voice === 'female' ? 'male' : 'female';
+    applyVoice(nextVoice, true, { preview: true });
   } else if (DEMO_ONLY_LOCK) {
     // Full UI, quiz, modals, and organ labels are completely inaccessible in locked Demo Mode.
     return;
@@ -1653,6 +1684,7 @@ window.addEventListener('keydown', (e) => {
 // ============================================================================
 function restoreSavedPreferences() {
   applyTheme(state.theme, false);
+  applyVoice(state.voice, false);
   if (savedPrefs.welcomeDismissed) {
     elWelcomeStrip.classList.add('hidden');
   }

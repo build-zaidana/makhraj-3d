@@ -16,6 +16,7 @@ const DEFAULT_DATA = {
   },
   prefs: {
     theme: 'light',
+    voice: 'male',
     welcomeDismissed: false,
     viewMode: 'xray-cut',
     sliceAxis: 'sagittal',
