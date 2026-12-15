@@ -8,7 +8,7 @@
       name="description"
       content="Aplikasi 3D interaktif ramah pemula untuk belajar pelafalan 29 huruf Hijaiyah (Makharijul Huruf) lengkap dengan gerakan lidah 1:1, latihan suara mikrofon, contoh kata Al-Qur'an, dan kuis adaptif."
     />
-    <meta name="theme-color" id="meta-theme-color" content="#e8e8e2" />
+    <meta name="theme-color" id="meta-theme-color" content="#bfe9ff" />
     <meta property="og:type" content="website" />
     <meta property="og:title" content="Makhraj 3D — Belajar Pelafalan 29 Huruf Hijaiyah" />
     <meta
@@ -22,7 +22,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Amiri:wght@700&family=Inter:wght@400;500;600;700&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Amiri:wght@700&family=Baloo+2:wght@500;600;700;800&family=Nunito:wght@400;500;600;700;800&display=swap"
       rel="stylesheet"
     />
   </head>
@@ -32,7 +32,7 @@
       <div class="loading-inner">
         <div class="loading-mark" aria-hidden="true">ض</div>
         <div class="loading-title">Makhraj 3D</div>
-        <div class="loading-sub">Menyiapkan model 3D untuk belajar...</div>
+        <div class="loading-sub">Menyiapkan petualangan 3D...</div>
         <div class="loading-track">
           <div id="loading-bar" class="loading-bar"></div>
         </div>
@@ -53,6 +53,21 @@
 
     <!-- Full-Viewport Three.js 3D Stage -->
     <div id="canvas-container" aria-label="Visualisasi 3D Makharijul Huruf"></div>
+
+    <!-- Playful Ceria Alam decorations (clouds, stars & bubbles — no mascot) -->
+    <div id="kids-decor" class="kids-decor" aria-hidden="true">
+      <span class="kid-cloud kid-cloud-a"></span>
+      <span class="kid-cloud kid-cloud-b"></span>
+      <span class="kid-cloud kid-cloud-c"></span>
+      <span class="kid-star kid-star-a">★</span>
+      <span class="kid-star kid-star-b">★</span>
+      <span class="kid-star kid-star-c">★</span>
+      <span class="kid-bubble kid-bubble-a"></span>
+      <span class="kid-bubble kid-bubble-b"></span>
+    </div>
+
+    <!-- Correct-answer celebration layer (confetti + big star) -->
+    <div id="celebration-layer" class="celebration-layer" aria-hidden="true"></div>
 
     <!-- 3D-Projected Clickable Friendly Organ Pins Overlay -->
     <div id="labels-layer" class="labels-layer"></div>
@@ -102,10 +117,10 @@
         <div class="brand-mark" aria-hidden="true">ض</div>
         <div class="brand-copy">
           <h1 class="brand-title">Makhraj 3D</h1>
-          <p class="brand-sub">Belajar Pelafalan 29 Huruf Hijaiyah</p>
+          <p class="brand-sub">Belajar 29 Huruf Hijaiyah dengan Seru</p>
         </div>
         <div class="brand-actions">
-          <button id="btn-theme" class="icon-btn icon-btn-text" title="Ubah tema Terang atau Gelap (Pintasan: T)" aria-label="Ubah tema Terang atau Gelap">
+          <button id="btn-theme" class="icon-btn icon-btn-text" title="Ubah tema Siang atau Malam (Pintasan: T)" aria-label="Ubah tema Siang atau Malam">
             <svg id="icon-moon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
               <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
             </svg>
@@ -120,7 +135,7 @@
               <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/>
               <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/>
             </svg>
-            <span class="desktop-only" id="theme-label">Gelap</span>
+            <span class="desktop-only" id="theme-label">Malam</span>
           </button>
           <button id="btn-help-modal" class="icon-btn" title="Cara Menggunakan Aplikasi" aria-label="Cara Menggunakan">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
@@ -172,7 +187,7 @@
         <button id="qbtn-airflow" class="quick-pill active" title="Tampilkan atau sembunyikan arah hembusan udara">Aliran Udara</button>
         <button id="qbtn-labels" class="quick-pill active" title="Tampilkan atau sembunyikan nama bagian organ">Nama Organ</button>
       </div>
-      <div class="quick-hint">Seret: Putar 3D &nbsp;·&nbsp; Klik Pin Organ: Jelajahi &nbsp;·&nbsp; Spasi: Dengarkan &nbsp;·&nbsp; G: Peta 29</div>
+      <div class="quick-hint">Geser: Putar 3D &nbsp;·&nbsp; Ketuk Organ: Jelajah &nbsp;·&nbsp; Spasi: Dengarkan &nbsp;·&nbsp; G: Peta 29</div>
     </div>
 
     <!-- Mobile Quick Action Bar -->
@@ -193,7 +208,7 @@
           <span>Dengarkan</span>
         </button>
         <button id="btn-mobile-drawer" class="mobile-drawer-btn" aria-expanded="false" aria-controls="side-panel">
-          Panduan
+          Belajar
         </button>
       </div>
     </div>
@@ -214,8 +229,8 @@
       <!-- 3 Clear Friendly Tabs -->
       <div class="panel-tabs" role="tablist">
         <button id="tab-learn" class="active" role="tab" aria-selected="true" data-tab="learn">Belajar</button>
-        <button id="tab-controls" role="tab" aria-selected="false" data-tab="controls">Atur 3D</button>
-        <button id="tab-quiz" role="tab" aria-selected="false" data-tab="quiz">Latihan Kuis</button>
+        <button id="tab-controls" role="tab" aria-selected="false" data-tab="controls">Main 3D</button>
+        <button id="tab-quiz" role="tab" aria-selected="false" data-tab="quiz">Kuis Seru</button>
       </div>
 
       <!-- ================= TAB 1: BELAJAR ================= -->
@@ -223,10 +238,10 @@
         <!-- Gentle First-Time Welcome Strip (dismissible) -->
         <section class="welcome-strip" id="welcome-strip">
           <div class="welcome-copy">
-            <strong>Selamat datang!</strong> Pilih huruf di bawah, klik <strong>Dengarkan</strong>, lalu rekam suaramu atau klik pin organ 3D untuk eksplorasi.
+            <strong>Halo, teman!</strong> Pilih huruf di bawah, tekan <strong>Dengarkan</strong>, lalu tirukan. Ketuk organ 3D untuk lihat lebih dekat.
           </div>
           <div class="welcome-actions">
-            <button id="btn-start-alif" class="welcome-link">Mulai dari ا</button>
+            <button id="btn-start-alif" class="welcome-link">Mulai dari Alif</button>
             <button id="btn-dismiss-welcome" class="welcome-close" aria-label="Tutup pesan sambutan" title="Tutup">
               <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                 <line x1="18" y1="6" x2="6" y2="18"/>
@@ -265,18 +280,18 @@
                 <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <polyline points="20 6 9 17 4 12"/>
                 </svg>
-                <span id="mastery-pill-label">Tandai Paham</span>
+                <span id="mastery-pill-label">Sudah Bisa!</span>
               </button>
             </div>
             <div class="sifat-chips" id="active-sifat"></div>
-            <p class="sifat-hint" id="sifat-hint">Ketuk label sifat di atas untuk melihat artinya</p>
+            <p class="sifat-hint" id="sifat-hint">Ketuk sifatnya untuk tahu artinya</p>
             <p class="sifat-def hidden" id="sifat-def"></p>
           </div>
         </section>
 
         <!-- Visual 2-Pill Active Organ Cue -->
         <section class="organ-cue-card" aria-label="Titik Temu Organ">
-          <div class="organ-cue-label">Titik Temu Organ</div>
+          <div class="organ-cue-label">Titik Temu</div>
           <div class="organ-cue">
             <span class="organ-pill organ-mover" id="organ-mover">Ujung Lidah</span>
             <svg class="organ-arrow" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -322,7 +337,7 @@
                 <line x1="12" y1="19" x2="12" y2="23"/>
                 <line x1="8" y1="23" x2="16" y2="23"/>
               </svg>
-              <span id="btn-record-label">Rekam Suaramu</span>
+              <span id="btn-record-label">Rekam Suaraku</span>
             </button>
             <button id="btn-play-mine" class="voice-btn hidden" title="Putar rekaman suaramu">
               <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -347,7 +362,7 @@
           <h3>Cara Mengucapkan</h3>
           <p id="active-howto"></p>
           <div class="tip-box">
-            <span class="tip-label">Tips agar tidak tertukar</span>
+            <span class="tip-label">Tips biar tidak tertukar</span>
             <span id="active-mistake"></span>
           </div>
         </section>
@@ -355,8 +370,8 @@
         <!-- Tahsin Harakat Drills & Real Quranic Word Example -->
         <section class="tahsin-box">
           <div class="section-head">
-            <h3>Latihan Harakat &amp; Contoh Al-Qur'an</h3>
-            <span class="compare-caption">Metode Tahsin</span>
+            <h3>Latihan Harakat &amp; Al-Qur'an</h3>
+            <span class="compare-caption">Yuk, coba!</span>
           </div>
           <div class="drill-chips" id="drill-chips" dir="rtl"></div>
           <div class="quran-example">
@@ -371,9 +386,9 @@
         <!-- Compare Similar Letters + Live 3D A/B Morph Toggle -->
         <section class="compare-box">
           <div class="section-head">
-            <h3>Bandingkan Huruf Serupa</h3>
-            <button id="btn-compare-morph" class="morph-toggle-btn hidden" title="Putar animasi 3D bolak-balik antar huruf serupa">
-              Animasi A ↔ B
+            <h3>Bandingkan Huruf Mirip</h3>
+            <button id="btn-compare-morph" class="morph-toggle-btn hidden" title="Putar animasi 3D bolak-balik antar huruf mirip">
+              Putar A ↔ B
             </button>
           </div>
           <p class="compare-diff hidden" id="compare-diff"></p>
@@ -383,7 +398,7 @@
         <!-- Clickable Progress & 5-Makhraj Curriculum Card -->
         <section class="progress-box">
           <div class="progress-row">
-            <span id="progress-encouragement">Progres Belajar</span>
+            <span id="progress-encouragement">Semangat Belajarmu</span>
             <button id="btn-open-curriculum" class="progress-detail-btn" title="Lihat rincian penguasaan per 5 Makhraj">
               <strong id="progress-label">0 / 29 dikuasai</strong>
               <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -528,13 +543,13 @@
       <div id="view-quiz" class="tab-content hidden">
         <section class="quiz-header-box">
           <div class="segmented segmented-2" id="quiz-mode-buttons">
-            <button data-qmode="letter" class="active">Tebak Huruf 3D</button>
-            <button data-qmode="makhraj">Tebak Tempat Keluar</button>
+            <button data-qmode="letter" class="active">Tebak Huruf</button>
+            <button data-qmode="makhraj">Tebak Tempat Suara</button>
           </div>
           <div class="quiz-scope-row" id="quiz-scope-buttons" aria-label="Cakupan Latihan Kuis">
             <button data-qscope="all" class="active">Semua 29</button>
             <button data-qscope="confusing">Huruf Mirip</button>
-            <button data-qscope="unmastered">Belum Paham</button>
+            <button data-qscope="unmastered">Belum Bisa</button>
           </div>
           <div class="quiz-stats">
             <div><span class="stat-label">Sesi</span><strong id="q-stat-round">1 / 10</strong></div>
@@ -555,7 +570,7 @@
               <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
               <path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>
             </svg>
-            <span>Putar Ulang Suara &amp; Gerakan</span>
+            <span>Putar Lagi Suara &amp; Gerakan</span>
           </button>
 
           <div id="quiz-options" class="quiz-options"></div>
@@ -565,21 +580,21 @@
             <p id="quiz-feedback-body"></p>
           </div>
 
-          <button id="btn-quiz-next" class="btn-primary hidden">Lanjut ke Soal Berikutnya</button>
+          <button id="btn-quiz-next" class="btn-primary hidden">Soal Berikutnya</button>
         </section>
 
         <!-- 10-Question Round Summary Card -->
         <section class="quiz-card hidden" id="quiz-summary-card">
           <div class="summary-score-wrap">
-            <span class="stat-label">Ringkasan Sesi Latihan</span>
+            <span class="stat-label">Hasil Latihanmu</span>
             <strong id="summary-score" class="summary-score">8 / 10</strong>
             <p id="summary-caption" class="summary-caption">Akurasi 80% — Bagus sekali, terus pertahankan!</p>
           </div>
           <div id="summary-missed-wrap" class="summary-missed-wrap hidden">
-            <span class="stat-label">Perlu diulang di 3D (klik untuk pelajari):</span>
+            <span class="stat-label">Perlu diulang (ketuk untuk belajar):</span>
             <div id="summary-missed-list" class="summary-missed-list"></div>
           </div>
-          <button id="btn-quiz-new-round" class="btn-primary">Mulai Sesi Baru (10 Soal)</button>
+          <button id="btn-quiz-new-round" class="btn-primary">Main Lagi (10 Soal)</button>
         </section>
       </div>
     </aside>
@@ -615,8 +630,8 @@
       <div class="modal-card modal-card-wide">
         <div class="modal-header">
           <div>
-            <h2 id="grid-modal-title">Pilih dari 29 Huruf Hijaiyah</h2>
-            <p class="modal-subtitle">Dikelompokkan berdasarkan 5 tempat keluarnya huruf. Titik penuh menandakan sudah dikuasai.</p>
+            <h2 id="grid-modal-title">Pilih Huruf Hijaiyah</h2>
+            <p class="modal-subtitle">Huruf dikelompokkan menurut 5 tempat keluarnya. Titik penuh berarti sudah bisa.</p>
           </div>
           <button id="btn-close-grid" class="icon-btn" aria-label="Tutup Peta Huruf">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -641,8 +656,8 @@
       <div class="modal-card">
         <div class="modal-header">
           <div>
-            <h2 id="curr-modal-title">Progres &amp; Kurikulum 5 Makhraj</h2>
-            <p class="modal-subtitle" id="curr-subtitle">Pantau penguasaanmu untuk setiap kelompok huruf Hijaiyah.</p>
+            <h2 id="curr-modal-title">Petualangan 5 Makhraj</h2>
+            <p class="modal-subtitle" id="curr-subtitle">Lihat kemajuanmu untuk setiap kelompok huruf Hijaiyah.</p>
           </div>
           <button id="btn-close-curriculum" class="icon-btn" aria-label="Tutup Kurikulum">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -658,7 +673,7 @@
         </div>
         <div id="curr-makhraj-list" class="curr-makhraj-list"></div>
         <div class="modal-footer-actions">
-          <button id="btn-curr-practice-weak" class="btn-primary-sm">Latih Huruf Belum Paham</button>
+          <button id="btn-curr-practice-weak" class="btn-primary-sm">Latih Huruf yang Belum Bisa</button>
           <button id="btn-curr-close-bottom" class="btn-ghost">Tutup</button>
         </div>
       </div>
@@ -669,8 +684,8 @@
       <div class="modal-card">
         <div class="modal-header">
           <div>
-            <h2 id="help-modal-title">Cara Mudah Belajar di Makhraj 3D</h2>
-            <p class="modal-subtitle">Tiga langkah praktis untuk melatih pelafalan Hijaiyah sehari-hari.</p>
+            <h2 id="help-modal-title">Cara Seru Belajar Makhraj 3D</h2>
+            <p class="modal-subtitle">Tiga langkah kecil untuk jago melafalkan huruf Hijaiyah.</p>
           </div>
           <button id="btn-close-help" class="icon-btn" aria-label="Tutup Bantuan">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -713,7 +728,7 @@
     <div class="modal-backdrop hidden" id="info-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
       <div class="modal-card">
         <div class="modal-header">
-          <h2 id="modal-title">Tentang Makhraj 3D &amp; Kredit Aset</h2>
+          <h2 id="modal-title">Tentang Makhraj 3D</h2>
           <button id="btn-close-modal" class="icon-btn" aria-label="Tutup">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <line x1="18" y1="6" x2="6" y2="18"/>
@@ -733,7 +748,7 @@
             <li><strong>Audio &amp; Privasi Offline:</strong> 29 rekaman huruf Arab dari repositori open-source <code>adnan/Arabic-Alphabet</code>; fitur rekam suara berjalan 100% di perangkat Anda tanpa pernah dikirim ke server.</li>
           </ul>
           <div class="modal-footer-actions">
-            <button id="btn-reset-progress" class="btn-ghost">Reset Progres Belajar</button>
+            <button id="btn-reset-progress" class="btn-ghost">Ulangi dari Awal</button>
             <a href="https://github.com/build-zaidana/makhraj-3d" target="_blank" rel="noopener noreferrer" class="btn-ghost-link">Kode Sumber (GitHub)</a>
           </div>
         </div>

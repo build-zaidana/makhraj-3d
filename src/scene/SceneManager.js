@@ -5,7 +5,7 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { createPedestalTextures } from './TextureGenerator.js';
+import { createPedestalTextures, createSkyBackdropTexture } from './TextureGenerator.js';
 
 /**
  * Curated Camera Presets framed cleanly in the open left-center canvas
@@ -63,10 +63,14 @@ export class SceneManager {
   constructor(container) {
     this.container = container;
 
-    // Pure neutral charcoal-black studio backdrop (zero blue tint)
+    // Ceria Alam panorama: sunny blue sky in the day, starry sky at night
+    this._skyTextures = {
+      light: createSkyBackdropTexture('light'),
+      dark: createSkyBackdropTexture('dark'),
+    };
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color('#090909');
-    this.scene.fog = new THREE.FogExp2('#090909', 0.042);
+    this.scene.background = this._skyTextures.light;
+    this.scene.fog = new THREE.FogExp2('#e3f7e8', 0.016);
 
     const width = container.clientWidth || window.innerWidth;
     const height = container.clientHeight || window.innerHeight;
@@ -106,7 +110,7 @@ export class SceneManager {
     pmremGenerator.compileEquirectangularShader();
     const envTexture = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
     this.scene.environment = envTexture;
-    this.scene.environmentIntensity = 0.58;
+    this.scene.environmentIntensity = 0.64;
     pmremGenerator.dispose();
 
     // MSAA Post-Processing Pipeline: RenderPass -> Subtle Selective UnrealBloomPass -> OutputPass
@@ -171,12 +175,12 @@ export class SceneManager {
   }
 
   _setupLighting() {
-    // 1. Neutral studio hemisphere fill (pure grayscale spectrum)
-    this.hemiLight = new THREE.HemisphereLight('#f5f5f5', '#171717', 0.65);
+    // 1. Sky-and-grass hemisphere fill (blue from above, leafy bounce below)
+    this.hemiLight = new THREE.HemisphereLight('#dff3ff', '#a6dd7d', 1.0);
     this.scene.add(this.hemiLight);
 
-    // 2. Primary neutral studio Key Light casting crisp soft shadows (adaptive map size for mobile)
-    this.keyLight = new THREE.DirectionalLight('#ffffff', 1.38);
+    // 2. Warm morning sun key light casting crisp soft shadows
+    this.keyLight = new THREE.DirectionalLight('#fff4cf', 1.55);
     this.keyLight.position.set(4.2, 5.4, 3.8);
     this.keyLight.castShadow = true;
     const shadowSize = this.isMobile ? 512 : 1024;
@@ -193,18 +197,18 @@ export class SceneManager {
     this.keyLight.shadow.normalBias = 0.02;
     this.scene.add(this.keyLight);
 
-    // 3. Neutral silver-white Rim Light from rear-left
-    this.rimLight = new THREE.DirectionalLight('#e5e5e5', 1.05);
+    // 3. Cool sky rim light from rear-left
+    this.rimLight = new THREE.DirectionalLight('#cdf2ff', 0.78);
     this.rimLight.position.set(-4.0, 2.8, -3.6);
     this.scene.add(this.rimLight);
 
-    // 4. Neutral soft front bounce fill
-    this.fillLight = new THREE.DirectionalLight('#d4d4d4', 0.55);
+    // 4. Soft warm bounce fill
+    this.fillLight = new THREE.DirectionalLight('#ffe7b5', 0.6);
     this.fillLight.position.set(1.8, -0.6, 4.2);
     this.scene.add(this.fillLight);
 
-    // 5. Dynamic Oral Cavity Point Light (neutral pure white following active Makhraj point)
-    this.makhrajLight = new THREE.PointLight('#ffffff', 1.25, 2.6, 1.7);
+    // 5. Dynamic Oral Cavity Point Light (warm white following active Makhraj point)
+    this.makhrajLight = new THREE.PointLight('#fff2cf', 0.85, 2.6, 1.7);
     this.makhrajLight.position.set(0.28, 0.22, 0.35);
     this.headGroup.add(this.makhrajLight);
   }
@@ -227,87 +231,96 @@ export class SceneManager {
     this.scene.add(this.pedestal);
     this._darkPedestalMat = topMat;
     this._lightPedestalMat = new THREE.MeshStandardMaterial({
-      color: '#deded9',
+      color: '#f6e3b4',
       normalMap,
       normalScale: new THREE.Vector2(0.42, 0.42),
-      roughness: 0.62,
-      metalness: 0.06,
+      roughness: 0.55,
+      metalness: 0.02,
     });
 
-    // Hairline monochrome bezel ring
+    // Hairline leafy-green bezel ring
     const ringGeo = new THREE.TorusGeometry(1.79, 0.010, 14, 84);
     const ringMat = new THREE.MeshBasicMaterial({
-      color: new THREE.Color('#e5e5e5'),
+      color: new THREE.Color('#2f9e5f'),
       transparent: true,
-      opacity: 0.48,
+      opacity: 0.70,
     });
     this.pedestalRing = new THREE.Mesh(ringGeo, ringMat);
     this.pedestalRing.rotation.x = Math.PI / 2;
     this.pedestalRing.position.set(0, -1.425, -0.18);
     this.scene.add(this.pedestalRing);
 
-    // Pure neutral matte studio floor receiving far shadows
-    const floorGeo = new THREE.CircleGeometry(18, 64);
-    const floorMat = new THREE.MeshStandardMaterial({
-      color: '#070707',
-      roughness: 0.92,
-      metalness: 0.04,
+    // Wide invisible grass floor that only receives soft contact shadows,
+    // letting the painted sky-and-meadow panorama show through.
+    const floorGeo = new THREE.CircleGeometry(40, 64);
+    const floorMat = new THREE.ShadowMaterial({
+      color: '#2f6b3a',
+      opacity: 0.22,
+      transparent: true,
     });
     this.floor = new THREE.Mesh(floorGeo, floorMat);
     this.floor.rotation.x = -Math.PI / 2;
     this.floor.position.y = -1.575;
     this.floor.receiveShadow = true;
     this.scene.add(this.floor);
-    this.isLightTheme = false;
+    this.isLightTheme = true;
   }
 
   setTheme(theme) {
     const isLight = theme === 'light';
     this.isLightTheme = isLight;
     if (isLight) {
-      this.scene.background.set('#e8e8e2');
-      this.scene.fog.color.set('#e8e8e2');
-      this.scene.fog.density = 0.026;
-      this.scene.environmentIntensity = 0.60;
-      this.renderer.toneMappingExposure = 1.02;
+      this.scene.background = this._skyTextures.light;
+      this.scene.fog.color.set('#e3f7e8');
+      this.scene.fog.density = 0.016;
+      this.scene.environmentIntensity = 0.64;
+      this.renderer.toneMappingExposure = 1.06;
 
-      this.hemiLight.color.set('#ffffff');
-      this.hemiLight.groundColor.set('#c8c8c2');
-      this.hemiLight.intensity = 0.96;
-      this.keyLight.intensity = 1.44;
-      this.rimLight.intensity = 0.64;
-      this.fillLight.intensity = 0.64;
-      this.makhrajLight.intensity = 0.72;
+      this.hemiLight.color.set('#dff3ff');
+      this.hemiLight.groundColor.set('#a6dd7d');
+      this.hemiLight.intensity = 1.0;
+      this.keyLight.color.set('#fff4cf');
+      this.keyLight.intensity = 1.55;
+      this.rimLight.color.set('#cdf2ff');
+      this.rimLight.intensity = 0.78;
+      this.fillLight.color.set('#ffe7b5');
+      this.fillLight.intensity = 0.60;
+      this.makhrajLight.intensity = 0.85;
 
-      this._lightPedestalMat.color.set('#d2d2cc');
+      this._lightPedestalMat.color.set('#f6e3b4');
       this.pedestal.material = this._lightPedestalMat;
-      this.pedestalRing.material.color.set('#2e2e2e');
-      this.pedestalRing.material.opacity = 0.40;
-      this.floor.material.color.set('#deded7');
+      this.pedestalRing.material.color.set('#2f9e5f');
+      this.pedestalRing.material.opacity = 0.70;
+      this.floor.material.color.set('#2f6b3a');
+      this.floor.material.opacity = 0.22;
 
       this.bloomPass.strength = 0.05;
       this.bloomPass.threshold = 1.38;
     } else {
-      this.scene.background.set('#101010');
-      this.scene.fog.color.set('#101010');
-      this.scene.fog.density = 0.038;
-      this.scene.environmentIntensity = 0.58;
+      this.scene.background = this._skyTextures.dark;
+      this.scene.fog.color.set('#14283f');
+      this.scene.fog.density = 0.022;
+      this.scene.environmentIntensity = 0.60;
       this.renderer.toneMappingExposure = 1.08;
 
-      this.hemiLight.color.set('#f5f5f5');
-      this.hemiLight.groundColor.set('#1c1c1c');
-      this.hemiLight.intensity = 0.70;
-      this.keyLight.intensity = 1.38;
-      this.rimLight.intensity = 1.05;
-      this.fillLight.intensity = 0.58;
-      this.makhrajLight.intensity = 1.25;
+      this.hemiLight.color.set('#8fb9e8');
+      this.hemiLight.groundColor.set('#1b3a2c');
+      this.hemiLight.intensity = 0.85;
+      this.keyLight.color.set('#fff0c8');
+      this.keyLight.intensity = 1.50;
+      this.rimLight.color.set('#8fd8ff');
+      this.rimLight.intensity = 1.0;
+      this.fillLight.color.set('#b9c9ff');
+      this.fillLight.intensity = 0.55;
+      this.makhrajLight.intensity = 1.20;
 
       this.pedestal.material = this._darkPedestalMat;
-      this.pedestalRing.material.color.set('#e5e5e5');
-      this.pedestalRing.material.opacity = 0.48;
-      this.floor.material.color.set('#0b0b0b');
+      this.pedestalRing.material.color.set('#ffd166');
+      this.pedestalRing.material.opacity = 0.70;
+      this.floor.material.color.set('#000000');
+      this.floor.material.opacity = 0.38;
 
-      this.bloomPass.strength = 0.24;
+      this.bloomPass.strength = 0.26;
       this.bloomPass.threshold = 1.05;
     }
   }
