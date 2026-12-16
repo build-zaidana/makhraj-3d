@@ -56,4 +56,5 @@ npm run build
 ## Kredit Aset Open-Source
 - **Anatomi 3D Gigi, Rongga Hidung & Laring:** OrganUI (`organui/teeth-3d`, `organui/nose-3d`, `organui/larynx-3d`) turunan dari **BodyParts3D**, © The Database Center for Life Science, dilisensikan di bawah **CC BY-SA 2.1 Japan**.
 - **Model 3D Kepala:** `facecap.glb` dari repositori contoh resmi Three.js (Face Cap / CC0).
-- **Audio Pelafalan Hijaiyah:** Rekaman pelafalan huruf Arab dari repositori open-source `adnan/Arabic-Alphabet`.
+- **Audio Pelafalan Hijaiyah (Pria):** Rekaman pelafalan huruf Arab dari repositori open-source `adnan/Arabic-Alphabet` (`public/audio/`).
+- **Audio Pelafalan Hijaiyah (Wanita):** Rekaman pelafalan 29 huruf Hijaiyah dari repositori open-source `awahids/belajar-ngaji` (Lisensi MIT, `public/audio/female/`).

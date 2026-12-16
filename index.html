@@ -106,6 +106,10 @@
         </button>
       </div>
       <div class="demo-top-actions">
+        <div class="demo-voice-switch" id="demo-voice-switch" role="group" aria-label="Pilih suara pelafalan">
+          <button type="button" class="demo-voice-btn active" data-voice="male" aria-pressed="true">Pria</button>
+          <button type="button" class="demo-voice-btn" data-voice="female" aria-pressed="false">Wanita</button>
+        </div>
         <button id="btn-demo-view" class="demo-pill-btn" title="Ganti X-Ray / Kulit">Kulit</button>
         <button id="btn-demo-slice" class="demo-pill-btn" title="Ganti Belah Samping / Depan">Depan</button>
       </div>
@@ -325,6 +329,15 @@
           <button id="btn-slowmo" class="btn-toggle" title="Perlambat suara dan gerakan lidah (0.5x)">
             0.5x
           </button>
+        </section>
+
+        <!-- Voice Gender Selector (Male / Female) -->
+        <section class="voice-select-row">
+          <span id="voice-select-label" class="voice-select-label">Suara Pelafalan</span>
+          <div class="segmented segmented-2 voice-segmented" id="voice-mode-buttons" role="group" aria-labelledby="voice-select-label">
+            <button type="button" data-voice="male" class="active" aria-pressed="true">Pria</button>
+            <button type="button" data-voice="female" aria-pressed="false">Wanita</button>
+          </div>
         </section>
 
         <!-- Privacy-First On-Device Voice Practice Recorder -->
@@ -745,7 +758,7 @@
           <ul>
             <li><strong>Anatomi Organ Bicara 1:1 (BodyParts3D / OrganUI, CC BY-SA 2.1):</strong> 28 gigi, gusi, tulang palatum, mandibula berengsel TMJ, rongga hidung <em>Al-Khaisyum</em> &amp; konka, otot konstriktor faring &amp; <em>musculus uvulae</em>, serta hyoid, epiglotis, pita suara &amp; trakea (<code>anatomy_head_1to1.glb</code>).</li>
             <li><strong>Siluet Kepala &amp; Bibir Interaktif:</strong> <code>facecap.glb</code> (Three.js / CC0, 52 ARKit blendshapes) dengan custom GLSL shader X-Ray + irisan samping, real-time <em>Subsurface Scattering (SSS)</em>, penanda titik makhraj, dan partikel aliran udara.</li>
-            <li><strong>Audio &amp; Privasi Offline:</strong> 29 rekaman huruf Arab dari repositori open-source <code>adnan/Arabic-Alphabet</code>; fitur rekam suara berjalan 100% di perangkat Anda tanpa pernah dikirim ke server.</li>
+            <li><strong>Audio &amp; Privasi Offline:</strong> 29 rekaman suara pria dari <code>adnan/Arabic-Alphabet</code> &amp; 29 rekaman suara wanita dari <code>awahids/belajar-ngaji</code> (MIT); fitur rekam suara berjalan 100% di perangkat Anda tanpa pernah dikirim ke server.</li>
           </ul>
           <div class="modal-footer-actions">
             <button id="btn-reset-progress" class="btn-ghost">Ulangi dari Awal</button>

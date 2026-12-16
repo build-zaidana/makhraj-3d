@@ -3,7 +3,7 @@
  *
  * Features:
  *  - Monotonic playback sequence token prevents overlapping audio on rapid clicks
- *  - Plays 29 verified native Arabic recordings from public/audio/*.mp3 via Web Audio API
+ *  - Plays 29 verified Hijaiyah recordings from public/audio/*.mp3 (male) & public/audio/female/*.mp3 (female) via Web Audio API
  *  - Supports slow-motion playback (0.75x) synced to 3D animation
  *  - Supports playback of user-recorded Blob URLs for side-by-side self-comparison
  *  - Streams live RMS amplitude [0..1] to animate 3D vocal folds, beacon, and airflow
@@ -19,8 +19,18 @@ export class AudioManager {
     this.activeHtmlAudio = null;
     this.isPlaying = false;
     this.muted = false;
+    this.voice = 'male'; // 'male' | 'female'
     this._fallbackLevel = 0;
     this._playSeq = 0;
+  }
+
+  setVoice(voice) {
+    this.voice = voice === 'female' ? 'female' : 'male';
+    return this.voice;
+  }
+
+  getVoice() {
+    return this.voice;
   }
 
   _ensureContext() {
@@ -76,7 +86,7 @@ export class AudioManager {
     this._fallbackLevel = 0;
   }
 
-  async playLetter(letter, { slowMotion = false, onEnd = null } = {}) {
+  async playLetter(letter, { slowMotion = false, voice = this.voice, onEnd = null } = {}) {
     if (this.muted || !letter) {
       if (onEnd) onEnd();
       return false;
@@ -85,7 +95,9 @@ export class AudioManager {
     const seq = this._playSeq;
 
     const ctx = this._ensureContext();
-    const url = `./audio/${letter.audioFile}?v=8`;
+    const activeVoice = voice === 'female' ? 'female' : 'male';
+    const baseDir = activeVoice === 'female' ? './audio/female' : './audio';
+    const url = `${baseDir}/${letter.audioFile}?v=9`;
 
     if (ctx) {
       try {
@@ -133,6 +145,15 @@ export class AudioManager {
         const utter = new SpeechSynthesisUtterance(letter.ttsText || letter.char);
         utter.lang = 'ar-SA';
         utter.rate = slowMotion ? 0.65 : 0.9;
+        if (activeVoice === 'female' && typeof window.speechSynthesis.getVoices === 'function') {
+          const arVoices = window.speechSynthesis.getVoices().filter((v) =>
+            /^ar\b/i.test(v.lang || '')
+          );
+          const femaleMatch = arVoices.find((v) =>
+            /female|hoda|zariyah|laila|salma|amira|noura|fatima|mariam|rana|sana/i.test(v.name || '')
+          );
+          if (femaleMatch) utter.voice = femaleMatch;
+        }
         this.isPlaying = true;
         this._fallbackLevel = 0.6;
         utter.onend = () => {
